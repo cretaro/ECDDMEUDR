@@ -935,6 +935,7 @@ table.records tr:hover td { background: var(--accent-light); }
             <button class="map-tab-btn active" id="tab-map-btn" onclick="switchMapTab('map')" style="font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;padding:8px 18px;border:none;background:none;cursor:pointer;color:var(--accent);border-bottom:2px solid var(--accent);margin-bottom:-2px;transition:all .2s">🗺️ Dibujar en mapa</button>
             <button class="map-tab-btn" id="tab-coords-btn" onclick="switchMapTab('coords')" style="font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;padding:8px 18px;border:none;background:none;cursor:pointer;color:var(--ink3);border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s">📐 Ingresar coordenadas</button>
             <button class="map-tab-btn" id="tab-excel-btn" onclick="switchMapTab('excel')" style="font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;padding:8px 18px;border:none;background:none;cursor:pointer;color:var(--ink3);border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s">📊 Cargar Excel</button>
+            <button class="map-tab-btn" id="tab-centroide-btn" onclick="switchMapTab('centroide')" style="font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;padding:8px 18px;border:none;background:none;cursor:pointer;color:var(--ink3);border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s">📍 Centroide + Área</button>
           </div>
 
           <!-- MAP TAB -->
@@ -1028,6 +1029,51 @@ table.records tr:hover td { background: var(--accent-light); }
                 </tbody>
               </table>
             </div>
+
+          </div>
+          <div id="centroide-tab-panel" style="display:none">
+            <div class="map-instructions">
+              <strong>📍 Registro por centroide.</strong>
+              Ingrese las coordenadas del punto central de la parcela y su área. 
+              Útil cuando no se tiene el polígono completo pero sí la ubicación y tamaño de la finca.
+            </div>
+
+            <div class="form-grid" style="margin-bottom:16px">
+              <div class="field">
+                <label>Nombre de la parcela <span class="req">*</span></label>
+                <input type="text" id="ct-nombre" placeholder="Ej: Finca El Paraíso">
+              </div>
+              <div class="field">
+                <label>Productor</label>
+                <input type="text" id="ct-productor" placeholder="Nombre del productor">
+              </div>
+              <div class="field">
+                <label>Latitud del centroide <span class="req">*</span></label>
+                <input type="number" id="ct-lat" placeholder="Ej: 5.072100" step="0.000001" min="-90" max="90">
+                <span class="input-hint">Grados decimales — negativo al sur del ecuador</span>
+              </div>
+              <div class="field">
+                <label>Longitud del centroide <span class="req">*</span></label>
+                <input type="number" id="ct-lng" placeholder="Ej: -75.517800" step="0.000001" min="-180" max="180">
+                <span class="input-hint">Grados decimales — negativo al oeste de Greenwich</span>
+              </div>
+              <div class="field">
+                <label>Área de la parcela (ha) <span class="req">*</span></label>
+                <input type="number" id="ct-area" placeholder="Ej: 2.5000" step="0.0001" min="0.0001">
+                <span class="input-hint">En hectáreas — 1 ha = 10,000 m²</span>
+              </div>
+              <div class="field" style="align-self:end">
+                <button onclick="agregarParcelaCentroide()" class="btn btn-primary" style="width:100%">
+                  ＋ Agregar parcela
+                </button>
+              </div>
+            </div>
+
+            <div id="ct-error" class="login-error" style="margin-bottom:12px">Complete todos los campos requeridos con valores válidos.</div>
+
+            <div class="info-alert" style="font-size:12px">
+              ℹ️ <span>El sistema registrará un punto único como referencia geográfica. En el campo <strong>puntos</strong> se guardará solo el centroide. El área se tomará del valor ingresado.</span>
+            </div>
           </div>
 
                     <div id="map-wrap">
@@ -1044,7 +1090,7 @@ table.records tr:hover td { background: var(--accent-light); }
           <div style="margin-top:16px">
             <h4 style="font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);margin-bottom:8px">Parcelas registradas</h4>
             <div id="parcels-empty" class="empty-parcels">Aún sin parcelas. Use "Nuevo polígono".</div>
-            <table class="parcels-table" id="parcels-table" style="display:none"><thead><tr><th>Parcela</th><th>Vértices</th><th>Área (ha)</th><th>Centroide</th><th></th></tr></thead><tbody id="parcels-tbody"></tbody></table>
+            <table class="parcels-table" id="parcels-table" style="display:none"><thead><tr><th>Parcela</th><th>Productor</th><th>Tipo</th><th>Área (ha)</th><th>Centroide (lat, lng)</th><th></th></tr></thead><tbody id="parcels-tbody"></tbody></table>
           </div>
           <div class="btn-row"><button class="btn btn-ghost" onclick="prevStep(2)">← Anterior</button><button class="btn btn-primary" onclick="nextStep(2)">Siguiente →</button></div>
         </div>
@@ -1723,7 +1769,7 @@ let manualParcelName = '';
 
 function switchMapTab(tab) {
   // Hide all panels
-  ['map-tab-panel','coords-tab-panel','excel-tab-panel'].forEach(function(id){
+  ['map-tab-panel','coords-tab-panel','excel-tab-panel','centroide-tab-panel'].forEach(function(id){
     const el = document.getElementById(id);
     if(el) el.style.display = 'none';
   });
@@ -1732,9 +1778,10 @@ function switchMapTab(tab) {
   if(panel) panel.style.display = 'block';
   // Update tab button styles
   const tabs = {
-    'map':    'tab-map-btn',
-    'coords': 'tab-coords-btn',
-    'excel':  'tab-excel-btn'
+    'map':        'tab-map-btn',
+    'coords':     'tab-coords-btn',
+    'excel':      'tab-excel-btn',
+    'centroide':  'tab-centroide-btn'
   };
   Object.keys(tabs).forEach(function(t){
     const btn = document.getElementById(tabs[t]);
@@ -1852,7 +1899,19 @@ function renderParcels(){
   const empty=document.getElementById('parcels-empty'),table=document.getElementById('parcels-table'),tbody=document.getElementById('parcels-tbody');
   if(!parcels.length){empty.style.display='block';table.style.display='none';return;}
   empty.style.display='none';table.style.display='table';
-  tbody.innerHTML=parcels.map((p,i)=>`<tr><td class="parcel-name-cell"><span class="parcel-color-dot" style="background:${p.color}"></span>${p.name}</td><td><input type="text" placeholder="Nombre productor" value="${p.productor||''}" oninput="parcels[${i}].productor=this.value" style="width:100%;border:1px solid var(--border);border-radius:4px;padding:4px 6px;font-size:12px;background:var(--surface2);color:var(--ink1)"></td><td style="font-size:11px;color:var(--ink3)">${p.points.length}</td><td><strong>${p.area.toFixed(4)}</strong></td><td class="coord-mono">${p.centroid.lat.toFixed(4)}, ${p.centroid.lng.toFixed(4)}</td><td style="display:flex;gap:3px"><button class="btn-del" style="color:var(--accent)" onclick="zoomToParcel(${i})">🔍</button><button class="btn-del" onclick="removeParcel(${i})">✕</button></td></tr>`).join('');
+  tbody.innerHTML=parcels.map((p,i)=>{
+    const infoCell = p.esCentroide
+      ? `<td style="font-size:11px"><span style="background:#fef3cd;color:#856404;padding:3px 9px;border-radius:10px;font-size:10px;font-weight:700;white-space:nowrap">📍 Centroide</span></td>`
+      : `<td style="font-size:11px;color:var(--ink3)">${p.points.length} pts</td>`;
+    return `<tr>
+      <td class="parcel-name-cell"><span class="parcel-color-dot" style="background:${p.color}"></span>${p.name}</td>
+      <td><input type="text" placeholder="Nombre productor" value="${p.productor||''}" oninput="parcels[${i}].productor=this.value" style="width:100%;border:1px solid var(--border);border-radius:4px;padding:4px 6px;font-size:12px;background:var(--surface2);color:var(--ink1)"></td>
+      ${infoCell}
+      <td><strong>${p.area.toFixed(4)} ha</strong></td>
+      <td class="coord-mono" style="font-size:11px">${p.centroid.lat.toFixed(5)}, ${p.centroid.lng.toFixed(5)}</td>
+      <td style="display:flex;gap:3px"><button class="btn-del" style="color:var(--accent)" onclick="zoomToParcel(${i})">🔍</button><button class="btn-del" onclick="removeParcel(${i})">✕</button></td>
+    </tr>`;
+  }).join('');
 }
 function getMyLocation(){
   if(!navigator.geolocation){alert('No soportado.');return;}
@@ -2639,6 +2698,58 @@ function cancelarExcel() {
   document.getElementById('excel-filename').textContent = '';
   var inp = document.getElementById('excel-upload');
   if(inp) inp.value = '';
+}
+
+
+// ══ PARCELA POR CENTROIDE ══
+function agregarParcelaCentroide() {
+  var nombre    = (document.getElementById('ct-nombre').value    || '').trim();
+  var productor = (document.getElementById('ct-productor').value || '').trim();
+  var lat       = parseFloat(document.getElementById('ct-lat').value);
+  var lng       = parseFloat(document.getElementById('ct-lng').value);
+  var area      = parseFloat(document.getElementById('ct-area').value);
+  var errEl     = document.getElementById('ct-error');
+
+  // Validate
+  if(!nombre || isNaN(lat) || isNaN(lng) || isNaN(area) || area <= 0
+     || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    errEl.style.display = 'block';
+    return;
+  }
+  errEl.style.display = 'none';
+
+  // Create a minimal "polygon" — just the centroide as a single point
+  // We mark it as centroide-only so the app knows it's an approximation
+  var color = getParcelColor(parcels.length);
+  parcels.push({
+    name:          nombre,
+    productor:     productor,
+    points:        [{lat: lat, lng: lng}],   // single point = centroide
+    area:          area,
+    color:         color,
+    centroid:      {lat: lat, lng: lng},
+    esCentroide:   true                       // flag
+  });
+
+  renderParcels();
+
+  // Center map on the new parcela
+  mapState.centerLat = lat;
+  mapState.centerLng = lng;
+  mapState.zoom = 14;
+  mapState.tileCache = {};
+
+  // Clear fields
+  document.getElementById('ct-nombre').value    = '';
+  document.getElementById('ct-productor').value = '';
+  document.getElementById('ct-lat').value       = '';
+  document.getElementById('ct-lng').value       = '';
+  document.getElementById('ct-area').value      = '';
+
+  // Switch to map to show the point
+  switchMapTab('map');
+  setTimeout(renderMap, 150);
+  showToast('Parcela "' + nombre + '" registrada por centroide — ' + area.toFixed(4) + ' ha');
 }
 
 // ══ INIT ══
