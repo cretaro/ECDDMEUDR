@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>El Café de Don Manuel — EUDR Portal</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" id="supa-cdn"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 /* ══════════════════════════════════════════════
@@ -933,6 +934,7 @@ table.records tr:hover td { background: var(--accent-light); }
           <div style="display:flex;gap:0;margin-bottom:14px;border-bottom:2px solid var(--border)">
             <button class="map-tab-btn active" id="tab-map-btn" onclick="switchMapTab('map')" style="font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;padding:8px 18px;border:none;background:none;cursor:pointer;color:var(--accent);border-bottom:2px solid var(--accent);margin-bottom:-2px;transition:all .2s">🗺️ Dibujar en mapa</button>
             <button class="map-tab-btn" id="tab-coords-btn" onclick="switchMapTab('coords')" style="font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;padding:8px 18px;border:none;background:none;cursor:pointer;color:var(--ink3);border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s">📐 Ingresar coordenadas</button>
+            <button class="map-tab-btn" id="tab-excel-btn" onclick="switchMapTab('excel')" style="font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;padding:8px 18px;border:none;background:none;cursor:pointer;color:var(--ink3);border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s">📊 Cargar Excel</button>
           </div>
 
           <!-- MAP TAB -->
@@ -978,7 +980,57 @@ table.records tr:hover td { background: var(--accent-light); }
               </table>
             </div>
           </div>
-          <div id="map-wrap">
+          <div id="excel-tab-panel" style="display:none">
+            <div class="map-instructions">
+              <strong>📊 Carga masiva desde Excel.</strong>
+              Descargue la plantilla, llene los datos de cada parcela con sus vértices y suba el archivo.
+            </div>
+
+            <!-- Download template button -->
+            <div style="display:flex;gap:12px;align-items:center;margin-bottom:18px;flex-wrap:wrap">
+              <button onclick="descargarPlantillaExcel()" class="btn-add-product" style="border-style:solid;background:var(--accent);color:#fff;border-color:var(--accent)">
+                ⬇ Descargar plantilla Excel
+              </button>
+              <label for="excel-upload" class="btn-add-product" style="cursor:pointer;border-style:solid">
+                📂 Seleccionar archivo .xlsx
+              </label>
+              <input type="file" id="excel-upload" accept=".xlsx,.xls,.csv" style="display:none" onchange="cargarDesdeExcel(this)">
+              <span id="excel-filename" style="font-size:12px;color:var(--ink3);font-style:italic"></span>
+            </div>
+
+            <!-- Preview table -->
+            <div id="excel-preview" style="display:none">
+              <div style="font-size:12px;font-weight:600;color:var(--accent);margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em">Vista previa</div>
+              <div id="excel-preview-body"></div>
+              <div style="display:flex;gap:10px;margin-top:14px">
+                <button onclick="confirmarParcelasExcel()" class="btn btn-primary">✅ Agregar estas parcelas</button>
+                <button onclick="cancelarExcel()" class="btn btn-secondary">✕ Cancelar</button>
+              </div>
+            </div>
+
+            <!-- Format info -->
+            <div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px;font-size:12px;color:var(--ink2);margin-top:16px">
+              <div style="font-weight:600;margin-bottom:8px;color:var(--ink)">Formato de la plantilla</div>
+              <table style="width:100%;border-collapse:collapse;font-size:11px">
+                <thead>
+                  <tr style="background:var(--accent-light)">
+                    <th style="padding:5px 8px;text-align:left;color:var(--accent);border:1px solid var(--border2)">nombre_parcela</th>
+                    <th style="padding:5px 8px;text-align:left;color:var(--accent);border:1px solid var(--border2)">productor</th>
+                    <th style="padding:5px 8px;text-align:left;color:var(--accent);border:1px solid var(--border2)">latitud</th>
+                    <th style="padding:5px 8px;text-align:left;color:var(--accent);border:1px solid var(--border2)">longitud</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td style="padding:4px 8px;border:1px solid var(--border)">Finca El Paraíso</td><td style="padding:4px 8px;border:1px solid var(--border)">Juan Pérez</td><td style="padding:4px 8px;border:1px solid var(--border)">5.072100</td><td style="padding:4px 8px;border:1px solid var(--border)">-75.517800</td></tr>
+                  <tr style="background:var(--surface2)"><td style="padding:4px 8px;border:1px solid var(--border)">Finca El Paraíso</td><td style="padding:4px 8px;border:1px solid var(--border)">Juan Pérez</td><td style="padding:4px 8px;border:1px solid var(--border)">5.073200</td><td style="padding:4px 8px;border:1px solid var(--border)">-75.516900</td></tr>
+                  <tr><td style="padding:4px 8px;border:1px solid var(--border)">Finca El Paraíso</td><td style="padding:4px 8px;border:1px solid var(--border)">Juan Pérez</td><td style="padding:4px 8px;border:1px solid var(--border)">5.071800</td><td style="padding:4px 8px;border:1px solid var(--border)">-75.516500</td></tr>
+                  <tr style="background:var(--surface2)"><td style="padding:4px 8px;border:1px solid var(--border)" colspan="4" style="color:var(--ink3);font-style:italic">↑ Cada fila es un vértice. Repetir el nombre para cada punto de la misma parcela.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+                    <div id="map-wrap">
             <canvas id="map-canvas"></canvas>
             <div class="map-mode-bar">
               <button class="map-mode-btn active" id="mode-draw" onclick="setMode('draw')">✏️ Dibujar</button>
@@ -1670,13 +1722,28 @@ let manualPoints = [];
 let manualParcelName = '';
 
 function switchMapTab(tab) {
-  const isMap = tab === 'map';
-  document.getElementById('map-tab-panel').style.display = isMap ? 'block' : 'none';
-  document.getElementById('coords-tab-panel').style.display = isMap ? 'none' : 'block';
-  document.getElementById('tab-map-btn').style.color = isMap ? 'var(--accent)' : 'var(--ink3)';
-  document.getElementById('tab-map-btn').style.borderBottomColor = isMap ? 'var(--accent)' : 'transparent';
-  document.getElementById('tab-coords-btn').style.color = isMap ? 'var(--ink3)' : 'var(--accent)';
-  document.getElementById('tab-coords-btn').style.borderBottomColor = isMap ? 'transparent' : 'var(--accent)';
+  // Hide all panels
+  ['map-tab-panel','coords-tab-panel','excel-tab-panel'].forEach(function(id){
+    const el = document.getElementById(id);
+    if(el) el.style.display = 'none';
+  });
+  // Show selected
+  const panel = document.getElementById(tab + '-tab-panel');
+  if(panel) panel.style.display = 'block';
+  // Update tab button styles
+  const tabs = {
+    'map':    'tab-map-btn',
+    'coords': 'tab-coords-btn',
+    'excel':  'tab-excel-btn'
+  };
+  Object.keys(tabs).forEach(function(t){
+    const btn = document.getElementById(tabs[t]);
+    if(!btn) return;
+    const active = t === tab;
+    btn.style.color = active ? 'var(--accent)' : 'var(--ink3)';
+    btn.style.borderBottomColor = active ? 'var(--accent)' : 'transparent';
+    btn.style.background = active ? 'var(--accent-light)' : 'none';
+  });
 }
 
 function addManualCoord() {
@@ -2374,6 +2441,205 @@ function imprimirVisor(){
   if(win){win.document.write(printHTML);win.document.close();win.focus();}
 }
 
+
+
+// ══ CARGA MASIVA DESDE EXCEL ══
+var _excelParcelas = [];  // staging area before confirming
+
+function descargarPlantillaExcel() {
+  // Build CSV template (works without SheetJS for simplicity)
+  var csv = 'nombre_parcela,productor,latitud,longitud\r\n';
+  csv += 'Finca El Paraiso,Juan Perez,5.072100,-75.517800\r\n';
+  csv += 'Finca El Paraiso,Juan Perez,5.073200,-75.516900\r\n';
+  csv += 'Finca El Paraiso,Juan Perez,5.071800,-75.516500\r\n';
+  csv += 'Finca El Paraiso,Juan Perez,5.070900,-75.517200\r\n';
+  csv += 'Lote La Montania,Pedro Gomez,4.980100,-75.430200\r\n';
+  csv += 'Lote La Montania,Pedro Gomez,4.981300,-75.429100\r\n';
+  csv += 'Lote La Montania,Pedro Gomez,4.980500,-75.428800\r\n';
+
+  var blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'plantilla_parcelas_eudr.csv';
+  a.click();
+  showToast('Plantilla descargada. Puede abrirla en Excel.');
+}
+
+function cargarDesdeExcel(input) {
+  var file = input.files[0];
+  if(!file) return;
+
+  document.getElementById('excel-filename').textContent = file.name;
+  _excelParcelas = [];
+
+  var ext = file.name.split('.').pop().toLowerCase();
+
+  if(ext === 'csv') {
+    // Parse CSV directly
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      _parsearCSV(e.target.result);
+    };
+    reader.readAsText(file, 'UTF-8');
+  } else if(ext === 'xlsx' || ext === 'xls') {
+    // Use SheetJS if available
+    if(typeof XLSX !== 'undefined') {
+      var reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          var wb = XLSX.read(e.target.result, {type:'array'});
+          var ws = wb.Sheets[wb.SheetNames[0]];
+          var csv = XLSX.utils.sheet_to_csv(ws);
+          _parsearCSV(csv);
+        } catch(err) {
+          showToast('Error al leer el archivo Excel: ' + err.message, 'error');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    } else {
+      showToast('Para archivos .xlsx use la plantilla en formato CSV, o instale SheetJS.', 'error');
+    }
+  }
+}
+
+function _parsearCSV(csvText) {
+  var lines = csvText.split(/\r?\n/).filter(function(l){ return l.trim(); });
+  if(lines.length < 2) { showToast('El archivo está vacío o sin datos.', 'error'); return; }
+
+  // Detect header
+  var headers = lines[0].split(',').map(function(h){ return h.trim().toLowerCase().replace(/[^a-z_]/g,''); });
+  var colNombre    = headers.indexOf('nombre_parcela');
+  var colProductor = headers.indexOf('productor');
+  var colLat       = headers.indexOf('latitud');
+  var colLng       = headers.indexOf('longitud');
+
+  // Fallback: try positional if headers not found
+  if(colLat < 0 || colLng < 0) {
+    // Try lat/lng
+    colLat = headers.findIndex(function(h){ return h.includes('lat'); });
+    colLng = headers.findIndex(function(h){ return h.includes('lon') || h.includes('lng'); });
+  }
+  if(colNombre < 0) colNombre = 0;
+  if(colProductor < 0) colProductor = 1;
+  if(colLat < 0) colLat = 2;
+  if(colLng < 0) colLng = 3;
+
+  // Group rows by parcela name
+  var grupos = {};
+  var orden  = [];
+  var errores = 0;
+
+  for(var i = 1; i < lines.length; i++) {
+    var parts = lines[i].split(',');
+    var nombre    = (parts[colNombre]    || '').trim().replace(/^"|"$/g,'');
+    var productor = (parts[colProductor] || '').trim().replace(/^"|"$/g,'');
+    var latStr    = (parts[colLat]       || '').trim().replace(/^"|"$/g,'');
+    var lngStr    = (parts[colLng]       || '').trim().replace(/^"|"$/g,'');
+
+    var lat = parseFloat(latStr);
+    var lng = parseFloat(lngStr);
+
+    if(!nombre || isNaN(lat) || isNaN(lng)) { errores++; continue; }
+    if(lat < -90 || lat > 90 || lng < -180 || lng > 180) { errores++; continue; }
+
+    if(!grupos[nombre]) {
+      grupos[nombre] = { nombre: nombre, productor: productor, puntos: [] };
+      orden.push(nombre);
+    }
+    grupos[nombre].puntos.push({lat: lat, lng: lng});
+  }
+
+  if(orden.length === 0) {
+    showToast('No se encontraron parcelas válidas. Verifique el formato.', 'error');
+    return;
+  }
+
+  _excelParcelas = orden.map(function(n){ return grupos[n]; });
+  _mostrarPreviewExcel(errores);
+}
+
+function _mostrarPreviewExcel(errores) {
+  var preview = document.getElementById('excel-preview');
+  var body    = document.getElementById('excel-preview-body');
+
+  var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">';
+  html += '<thead><tr style="background:var(--accent-light)">'
+    + '<th style="padding:6px 10px;text-align:left;color:var(--accent);border-bottom:2px solid var(--accent2)">Parcela</th>'
+    + '<th style="padding:6px 10px;text-align:left;color:var(--accent);border-bottom:2px solid var(--accent2)">Productor</th>'
+    + '<th style="padding:6px 10px;text-align:left;color:var(--accent);border-bottom:2px solid var(--accent2)">Vértices</th>'
+    + '<th style="padding:6px 10px;text-align:left;color:var(--accent);border-bottom:2px solid var(--accent2)">Estado</th>'
+    + '</tr></thead><tbody>';
+
+  _excelParcelas.forEach(function(p, i){
+    var ok  = p.puntos.length >= 3;
+    var bg  = i % 2 === 0 ? 'var(--surface)' : 'var(--surface2)';
+    var est = ok
+      ? '<span style="color:var(--accent2);font-weight:600">✅ OK</span>'
+      : '<span style="color:var(--warn)">⚠️ Mínimo 3 puntos (' + p.puntos.length + ')</span>';
+    html += '<tr style="background:' + bg + '">'
+      + '<td style="padding:7px 10px;border-bottom:1px solid var(--border);font-weight:600">' + p.nombre + '</td>'
+      + '<td style="padding:7px 10px;border-bottom:1px solid var(--border)">' + (p.productor || '—') + '</td>'
+      + '<td style="padding:7px 10px;border-bottom:1px solid var(--border);font-family:monospace">' + p.puntos.length + '</td>'
+      + '<td style="padding:7px 10px;border-bottom:1px solid var(--border)">' + est + '</td>'
+      + '</tr>';
+  });
+  html += '</tbody></table>';
+
+  if(errores > 0) {
+    html += '<div style="margin-top:8px;font-size:11px;color:var(--warn)">⚠️ ' + errores + ' fila(s) con datos inválidos fueron ignoradas.</div>';
+  }
+
+  body.innerHTML = html;
+  preview.style.display = 'block';
+}
+
+function confirmarParcelasExcel() {
+  var validas = _excelParcelas.filter(function(p){ return p.puntos.length >= 3; });
+  if(validas.length === 0) {
+    showToast('No hay parcelas válidas (mínimo 3 vértices cada una).', 'error');
+    return;
+  }
+
+  validas.forEach(function(p){
+    var color    = getParcelColor(parcels.length);
+    var area     = calcArea(p.puntos);
+    var centroid = calcCentroid(p.puntos);
+    parcels.push({
+      name:      p.nombre,
+      productor: p.productor || '',
+      points:    p.puntos,
+      area:      area,
+      color:     color,
+      centroid:  centroid
+    });
+  });
+
+  renderParcels();
+
+  // Center map on first parcela
+  if(validas.length > 0 && validas[0].puntos.length > 0) {
+    var c = calcCentroid(validas[0].puntos);
+    mapState.centerLat = c.lat;
+    mapState.centerLng = c.lng;
+    mapState.zoom = 13;
+    mapState.tileCache = {};
+  }
+
+  // Reset and go to map view
+  cancelarExcel();
+  switchMapTab('map');
+  setTimeout(renderMap, 150);
+  showToast('✅ ' + validas.length + ' parcela(s) cargada(s) desde el archivo.');
+}
+
+function cancelarExcel() {
+  _excelParcelas = [];
+  document.getElementById('excel-preview').style.display = 'none';
+  document.getElementById('excel-preview-body').innerHTML = '';
+  document.getElementById('excel-filename').textContent = '';
+  var inp = document.getElementById('excel-upload');
+  if(inp) inp.value = '';
+}
 
 // ══ INIT ══
 document.addEventListener('DOMContentLoaded', function() {
