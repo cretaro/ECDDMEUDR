@@ -2506,24 +2506,63 @@ function imprimirVisor(){
 var _excelParcelas = [];  // staging area before confirming
 
 function descargarPlantillaExcel() {
-  // Build CSV template (works without SheetJS for simplicity)
-  var csv = 'nombre_parcela,productor,latitud,longitud\r\n';
-  csv += 'Finca El Paraiso,Juan Perez,5.072100,-75.517800\r\n';
-  csv += 'Finca El Paraiso,Juan Perez,5.073200,-75.516900\r\n';
-  csv += 'Finca El Paraiso,Juan Perez,5.071800,-75.516500\r\n';
-  csv += 'Finca El Paraiso,Juan Perez,5.070900,-75.517200\r\n';
-  csv += 'Lote La Montania,Pedro Gomez,4.980100,-75.430200\r\n';
-  csv += 'Lote La Montania,Pedro Gomez,4.981300,-75.429100\r\n';
-  csv += 'Lote La Montania,Pedro Gomez,4.980500,-75.428800\r\n';
+  var data = [
+    ['PLANTILLA DE CARGA MASIVA DE PARCELAS - El Cafe de Don Manuel', '', '', '', '', ''],
+    ['', '', '', '', '', ''],
+    ['INSTRUCCIONES:', '', '', '', '', ''],
+    ['- tipo "poligono": cada fila es un vertice. Minimo 3 vertices por parcela con el mismo nombre.', '', '', '', '', ''],
+    ['- tipo "centroide": una sola fila por parcela con el punto central y el area en hectareas.', '', '', '', '', ''],
+    ['- Coordenadas en grados decimales. Ejemplo latitud: 5.072100  longitud: -75.517800', '', '', '', '', ''],
+    ['', '', '', '', '', ''],
+    ['nombre_parcela', 'productor', 'latitud', 'longitud', 'area_ha', 'tipo'],
+    // Ejemplo poligono
+    ['Finca El Paraiso', 'Juan Perez', 5.072100, -75.517800, '', 'poligono'],
+    ['Finca El Paraiso', 'Juan Perez', 5.073200, -75.516900, '', 'poligono'],
+    ['Finca El Paraiso', 'Juan Perez', 5.071800, -75.516500, '', 'poligono'],
+    ['Finca El Paraiso', 'Juan Perez', 5.070900, -75.517200, '', 'poligono'],
+    // Ejemplo centroide
+    ['Lote La Montana',  'Pedro Gomez', 4.980500, -75.429100, 3.5000, 'centroide'],
+    ['Parcela El Roble', 'Maria Lopez', 5.120400, -75.601200, 1.2500, 'centroide'],
+  ];
 
-  var blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'plantilla_parcelas_eudr.csv';
-  a.click();
-  showToast('Plantilla descargada. Puede abrirla en Excel.');
+  if(typeof XLSX !== 'undefined') {
+    var ws = XLSX.utils.aoa_to_sheet(data);
+    ws['!cols'] = [{wch:28},{wch:20},{wch:13},{wch:13},{wch:10},{wch:12}];
+    ws['!merges'] = [
+      {s:{r:0,c:0},e:{r:0,c:5}},
+      {s:{r:2,c:0},e:{r:2,c:5}},
+      {s:{r:3,c:0},e:{r:3,c:5}},
+      {s:{r:4,c:0},e:{r:4,c:5}},
+      {s:{r:5,c:0},e:{r:5,c:5}},
+    ];
+    // Header row style (row index 7)
+    var hStyle = {font:{bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'1E4D2B'}},alignment:{horizontal:'center'}};
+    ['A8','B8','C8','D8','E8','F8'].forEach(function(c){
+      if(!ws[c]) ws[c]={};
+      ws[c].s = hStyle;
+    });
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Parcelas');
+    XLSX.writeFile(wb, 'plantilla_parcelas_cddm.xlsx');
+    showToast('Plantilla Excel descargada.');
+  } else {
+    // CSV fallback con BOM
+    var bom = '\uFEFF';
+    var csv = bom + 'nombre_parcela,productor,latitud,longitud,area_ha,tipo\r\n';
+    csv += 'Finca El Paraiso,Juan Perez,5.072100,-75.517800,,poligono\r\n';
+    csv += 'Finca El Paraiso,Juan Perez,5.073200,-75.516900,,poligono\r\n';
+    csv += 'Finca El Paraiso,Juan Perez,5.071800,-75.516500,,poligono\r\n';
+    csv += 'Finca El Paraiso,Juan Perez,5.070900,-75.517200,,poligono\r\n';
+    csv += 'Lote La Montana,Pedro Gomez,4.980500,-75.429100,3.5000,centroide\r\n';
+    csv += 'Parcela El Roble,Maria Lopez,5.120400,-75.601200,1.2500,centroide\r\n';
+    var blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'plantilla_parcelas_cddm.csv';
+    a.click();
+    showToast('Plantilla CSV descargada (abra con Excel).');
+  }
 }
-
 function cargarDesdeExcel(input) {
   var file = input.files[0];
   if(!file) return;
@@ -2562,61 +2601,120 @@ function cargarDesdeExcel(input) {
 }
 
 function _parsearCSV(csvText) {
+  // Remove BOM
+  csvText = csvText.replace(/^\uFEFF/, '');
+
   var lines = csvText.split(/\r?\n/).filter(function(l){ return l.trim(); });
-  if(lines.length < 2) { showToast('El archivo está vacío o sin datos.', 'error'); return; }
+  if(lines.length < 2) { showToast('El archivo esta vacio o sin datos.', 'error'); return; }
 
-  // Detect header
-  var headers = lines[0].split(',').map(function(h){ return h.trim().toLowerCase().replace(/[^a-z_]/g,''); });
-  var colNombre    = headers.indexOf('nombre_parcela');
-  var colProductor = headers.indexOf('productor');
-  var colLat       = headers.indexOf('latitud');
-  var colLng       = headers.indexOf('longitud');
-
-  // Fallback: try positional if headers not found
-  if(colLat < 0 || colLng < 0) {
-    // Try lat/lng
-    colLat = headers.findIndex(function(h){ return h.includes('lat'); });
-    colLng = headers.findIndex(function(h){ return h.includes('lon') || h.includes('lng'); });
+  // Find header row (first row with 'nombre' or 'latitud' or 'lat')
+  var dataStart = 0;
+  for(var r = 0; r < Math.min(lines.length, 10); r++){
+    var lower = lines[r].toLowerCase();
+    if(lower.includes('nombre') || lower.includes('latitud') || lower.includes('lat')) {
+      dataStart = r; break;
+    }
   }
-  if(colNombre < 0) colNombre = 0;
+
+  // Auto-detect separator
+  var sep = ',';
+  if(lines[dataStart].split(';').length > lines[dataStart].split(',').length) sep = ';';
+
+  function splitLine(line) {
+    var result = [], cur = '', inQ = false;
+    for(var ci = 0; ci < line.length; ci++) {
+      var ch = line[ci];
+      if(ch === '"') { inQ = !inQ; }
+      else if(ch === sep && !inQ) { result.push(cur.trim()); cur = ''; }
+      else { cur += ch; }
+    }
+    result.push(cur.trim());
+    return result;
+  }
+
+  var rawHeaders = splitLine(lines[dataStart]);
+  var headers = rawHeaders.map(function(h){
+    return h.toLowerCase().replace(/[^a-z0-9_]/g,'');
+  });
+
+  function findCol(candidates) {
+    for(var ci = 0; ci < candidates.length; ci++){
+      var idx = headers.findIndex(function(h){ return h.includes(candidates[ci]); });
+      if(idx >= 0) return idx;
+    }
+    return -1;
+  }
+
+  var colNombre    = findCol(['nombre_parcela','nombre','parcela']);
+  var colProductor = findCol(['productor','producer','agricultor']);
+  var colLat       = findCol(['latitud','lat']);
+  var colLng       = findCol(['longitud','lng','lon','long']);
+  var colArea      = findCol(['area_ha','area','hectarea','ha']);
+  var colTipo      = findCol(['tipo','type']);
+
+  if(colNombre    < 0) colNombre    = 0;
   if(colProductor < 0) colProductor = 1;
-  if(colLat < 0) colLat = 2;
-  if(colLng < 0) colLng = 3;
+  if(colLat       < 0) colLat       = 2;
+  if(colLng       < 0) colLng       = 3;
+  // area and tipo may not exist in old templates
 
-  // Group rows by parcela name
-  var grupos = {};
-  var orden  = [];
-  var errores = 0;
+  var grupos = {}, orden = [], errores = 0;
 
-  for(var i = 1; i < lines.length; i++) {
-    var parts = lines[i].split(',');
-    var nombre    = (parts[colNombre]    || '').trim().replace(/^"|"$/g,'');
-    var productor = (parts[colProductor] || '').trim().replace(/^"|"$/g,'');
-    var latStr    = (parts[colLat]       || '').trim().replace(/^"|"$/g,'');
-    var lngStr    = (parts[colLng]       || '').trim().replace(/^"|"$/g,'');
+  for(var i = dataStart + 1; i < lines.length; i++) {
+    var parts = splitLine(lines[i]);
+    if(parts.length < 3) { errores++; continue; }
 
-    var lat = parseFloat(latStr);
-    var lng = parseFloat(lngStr);
+    var nombre    = (parts[colNombre]    || '').replace(/^"|"$/g,'').trim();
+    var productor = (parts[colProductor] || '').replace(/^"|"$/g,'').trim();
+    var latStr    = (parts[colLat]  || '').replace(/^"|"$/g,'').trim().replace(',','.');
+    var lngStr    = (parts[colLng]  || '').replace(/^"|"$/g,'').trim().replace(',','.');
+    var areaStr   = colArea >= 0 ? (parts[colArea] || '').replace(/^"|"$/g,'').trim().replace(',','.') : '';
+    var tipo      = colTipo >= 0 ? (parts[colTipo] || '').replace(/^"|"$/g,'').trim().toLowerCase() : '';
+
+    var lat  = parseFloat(latStr);
+    var lng  = parseFloat(lngStr);
+    var area = parseFloat(areaStr);
 
     if(!nombre || isNaN(lat) || isNaN(lng)) { errores++; continue; }
     if(lat < -90 || lat > 90 || lng < -180 || lng > 180) { errores++; continue; }
 
+    // Determine if centroide mode:
+    // explicit tipo='centroide' OR area_ha provided but no more than 1 point expected
+    var esCentroide = (tipo === 'centroide') || (tipo === '' && !isNaN(area) && area > 0 && colTipo < 0);
+
     if(!grupos[nombre]) {
-      grupos[nombre] = { nombre: nombre, productor: productor, puntos: [] };
+      grupos[nombre] = {
+        nombre:      nombre,
+        productor:   productor,
+        puntos:      [],
+        area_manual: NaN,
+        esCentroide: false
+      };
       orden.push(nombre);
     }
-    grupos[nombre].puntos.push({lat: lat, lng: lng});
+
+    if(esCentroide) {
+      // Centroide: store single point and area, mark flag
+      grupos[nombre].puntos      = [{lat: lat, lng: lng}];
+      grupos[nombre].area_manual = isNaN(area) ? 0 : area;
+      grupos[nombre].esCentroide = true;
+    } else {
+      // Poligono vertex
+      if(!grupos[nombre].esCentroide) {
+        grupos[nombre].puntos.push({lat: lat, lng: lng});
+        if(!isNaN(area) && area > 0) grupos[nombre].area_manual = area;
+      }
+    }
   }
 
   if(orden.length === 0) {
-    showToast('No se encontraron parcelas válidas. Verifique el formato.', 'error');
+    showToast('No se encontraron parcelas validas. Verifique el formato del archivo.', 'error');
     return;
   }
 
   _excelParcelas = orden.map(function(n){ return grupos[n]; });
   _mostrarPreviewExcel(errores);
 }
-
 function _mostrarPreviewExcel(errores) {
   var preview = document.getElementById('excel-preview');
   var body    = document.getElementById('excel-preview-body');
@@ -2625,72 +2723,97 @@ function _mostrarPreviewExcel(errores) {
   html += '<thead><tr style="background:var(--accent-light)">'
     + '<th style="padding:6px 10px;text-align:left;color:var(--accent);border-bottom:2px solid var(--accent2)">Parcela</th>'
     + '<th style="padding:6px 10px;text-align:left;color:var(--accent);border-bottom:2px solid var(--accent2)">Productor</th>'
-    + '<th style="padding:6px 10px;text-align:left;color:var(--accent);border-bottom:2px solid var(--accent2)">Vértices</th>'
+    + '<th style="padding:6px 10px;text-align:left;color:var(--accent);border-bottom:2px solid var(--accent2)">Tipo</th>'
+    + '<th style="padding:6px 10px;text-align:left;color:var(--accent);border-bottom:2px solid var(--accent2)">Vertices / Area</th>'
     + '<th style="padding:6px 10px;text-align:left;color:var(--accent);border-bottom:2px solid var(--accent2)">Estado</th>'
     + '</tr></thead><tbody>';
 
   _excelParcelas.forEach(function(p, i){
-    var ok  = p.puntos.length >= 3;
-    var bg  = i % 2 === 0 ? 'var(--surface)' : 'var(--surface2)';
-    var est = ok
-      ? '<span style="color:var(--accent2);font-weight:600">✅ OK</span>'
-      : '<span style="color:var(--warn)">⚠️ Mínimo 3 puntos (' + p.puntos.length + ')</span>';
+    var bg = i % 2 === 0 ? 'var(--surface)' : 'var(--surface2)';
+    var tipo, info, estado;
+    if(p.esCentroide) {
+      tipo   = '<span style="background:#fef3cd;color:#856404;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700">Centroide</span>';
+      info   = (p.area_manual > 0 ? p.area_manual.toFixed(4) + ' ha' : '<span style="color:var(--warn)">Sin area</span>');
+      estado = p.area_manual > 0
+        ? '<span style="color:var(--accent2);font-weight:600">OK</span>'
+        : '<span style="color:var(--warn)">Necesita area_ha</span>';
+    } else {
+      tipo   = '<span style="background:var(--accent-light);color:var(--accent);padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700">Poligono</span>';
+      info   = p.puntos.length + ' vertices';
+      estado = p.puntos.length >= 3
+        ? '<span style="color:var(--accent2);font-weight:600">OK</span>'
+        : '<span style="color:var(--warn)">Min 3 vertices (' + p.puntos.length + ')</span>';
+    }
     html += '<tr style="background:' + bg + '">'
       + '<td style="padding:7px 10px;border-bottom:1px solid var(--border);font-weight:600">' + p.nombre + '</td>'
       + '<td style="padding:7px 10px;border-bottom:1px solid var(--border)">' + (p.productor || '—') + '</td>'
-      + '<td style="padding:7px 10px;border-bottom:1px solid var(--border);font-family:monospace">' + p.puntos.length + '</td>'
-      + '<td style="padding:7px 10px;border-bottom:1px solid var(--border)">' + est + '</td>'
+      + '<td style="padding:7px 10px;border-bottom:1px solid var(--border)">' + tipo + '</td>'
+      + '<td style="padding:7px 10px;border-bottom:1px solid var(--border);font-family:monospace">' + info + '</td>'
+      + '<td style="padding:7px 10px;border-bottom:1px solid var(--border)">' + estado + '</td>'
       + '</tr>';
   });
   html += '</tbody></table>';
-
   if(errores > 0) {
-    html += '<div style="margin-top:8px;font-size:11px;color:var(--warn)">⚠️ ' + errores + ' fila(s) con datos inválidos fueron ignoradas.</div>';
+    html += '<div style="margin-top:8px;font-size:11px;color:var(--warn)">Filas con datos invalidos ignoradas: ' + errores + '</div>';
   }
-
   body.innerHTML = html;
   preview.style.display = 'block';
 }
-
 function confirmarParcelasExcel() {
-  var validas = _excelParcelas.filter(function(p){ return p.puntos.length >= 3; });
+  var validas = _excelParcelas.filter(function(p){
+    if(p.esCentroide) return p.area_manual > 0;
+    return p.puntos.length >= 3;
+  });
   if(validas.length === 0) {
-    showToast('No hay parcelas válidas (mínimo 3 vértices cada una).', 'error');
+    showToast('No hay parcelas validas para agregar.', 'error');
     return;
   }
 
   validas.forEach(function(p){
-    var color    = getParcelColor(parcels.length);
-    var area     = calcArea(p.puntos);
-    var centroid = calcCentroid(p.puntos);
-    parcels.push({
-      name:      p.nombre,
-      productor: p.productor || '',
-      points:    p.puntos,
-      area:      area,
-      color:     color,
-      centroid:  centroid
-    });
+    var color = getParcelColor(parcels.length);
+    if(p.esCentroide) {
+      parcels.push({
+        name:        p.nombre,
+        productor:   p.productor || '',
+        points:      [{lat: p.puntos[0].lat, lng: p.puntos[0].lng}],
+        area:        p.area_manual,
+        color:       color,
+        centroid:    {lat: p.puntos[0].lat, lng: p.puntos[0].lng},
+        esCentroide: true
+      });
+    } else {
+      var area     = calcArea(p.puntos);
+      var centroid = calcCentroid(p.puntos);
+      parcels.push({
+        name:      p.nombre,
+        productor: p.productor || '',
+        points:    p.puntos,
+        area:      area,
+        color:     color,
+        centroid:  centroid
+      });
+    }
   });
 
   renderParcels();
 
-  // Center map on first parcela
-  if(validas.length > 0 && validas[0].puntos.length > 0) {
-    var c = calcCentroid(validas[0].puntos);
-    mapState.centerLat = c.lat;
-    mapState.centerLng = c.lng;
-    mapState.zoom = 13;
-    mapState.tileCache = {};
-  }
+  var first = validas[0];
+  var ref   = first.esCentroide ? first.puntos[0] : calcCentroid(first.puntos);
+  mapState.centerLat  = ref.lat;
+  mapState.centerLng  = ref.lng;
+  mapState.zoom       = 13;
+  mapState.tileCache  = {};
 
-  // Reset and go to map view
+  var nPol = validas.filter(function(p){ return !p.esCentroide; }).length;
+  var nCen = validas.filter(function(p){ return  p.esCentroide; }).length;
+  var msg  = validas.length + ' parcela(s) agregada(s)';
+  if(nPol && nCen) msg += ' (' + nPol + ' poligono, ' + nCen + ' centroide)';
+
   cancelarExcel();
   switchMapTab('map');
   setTimeout(renderMap, 150);
-  showToast('✅ ' + validas.length + ' parcela(s) cargada(s) desde el archivo.');
+  showToast(msg);
 }
-
 function cancelarExcel() {
   _excelParcelas = [];
   document.getElementById('excel-preview').style.display = 'none';
