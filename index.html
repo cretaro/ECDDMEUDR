@@ -1243,6 +1243,7 @@ table.records tr:hover td { background: var(--accent-light); }
           <h3>Registros</h3>
           <input type="text" style="width:200px;font-size:13px;padding:6px 11px" placeholder="🔍 Buscar..." oninput="filterRecords(this.value)">
         </div>
+        <div id="dash-tabs" style="display:flex;gap:6px;padding:10px 20px;border-bottom:1px solid var(--border);flex-wrap:wrap"></div>
         <div style="overflow-x:auto">
           <table class="records" id="records-table">
             <thead><tr><th>Código</th><th>Proveedor</th><th>Producto</th><th>Ha</th><th>Kg</th><th>Fecha</th><th>Estado</th><th id="th-actions"></th></tr></thead>
@@ -1588,28 +1589,29 @@ async function refreshDashboard(){
       const combined = [...mapped, ...localOnly];
       document.getElementById('stat-total').textContent=combined.length;
       document.getElementById('stat-ok').textContent=combined.filter(r=>r.status==='ok').length;
-      document.getElementById('stat-pend').textContent=combined.filter(r=>r.status==='pending').length;
+      document.getElementById('stat-pend').textContent=combined.filter(r=>r.status==='pending'||r.status==='review').length;
       const ha=combined.reduce((s,r)=>s+parseFloat(r.areaTotal||0),0);
       document.getElementById('stat-ha').textContent=ha.toFixed(1);
-      renderRecordsTable(combined);
+      dashAll=combined; aplicarVistaDashboard();
       return;
     }catch(err){ console.warn('Dashboard load error:',err); }
   }
   // Fallback to local
   document.getElementById('stat-total').textContent=records.length;
   document.getElementById('stat-ok').textContent=records.filter(r=>r.status==='ok').length;
-  document.getElementById('stat-pend').textContent=records.filter(r=>r.status==='pending').length;
+  document.getElementById('stat-pend').textContent=records.filter(r=>r.status==='pending'||r.status==='review').length;
   document.getElementById('stat-ha').textContent=records.reduce((s,r)=>s+parseFloat(r.areaTotal||0),0).toFixed(1);
-  renderRecordsTable(records);
+  dashAll=records; aplicarVistaDashboard();
 }
-function filterRecords(q){renderRecordsTable(records.filter(r=>r.proveedor.toLowerCase().includes(q.toLowerCase())||r.refCode.toLowerCase().includes(q.toLowerCase())||r.producto.toLowerCase().includes(q.toLowerCase())));}
+function filterRecords(q){dashQuery=q;aplicarVistaDashboard();}
 async function changeStatus(ref,s){
   const r=records.find(x=>x.refCode===ref);
   if(r) r.status=s;
   if(getSupa()){
     try{
-      await getSupa().from('eudr_registros').update({status:s}).eq('ref_code',ref);
-      showToast('Estado actualizado','success');
+      const u=await getSupa().from('eudr_registros').update({status:s}).eq('ref_code',ref);
+      if(u.error){showToast('Error: '+u.error.message,'error');return;}
+      showToast(s==='ok'?'Registro aprobado: pasó a Aprobados':'Estado actualizado');
     }catch(e){ console.warn(e); }
   }
   refreshDashboard();
@@ -2323,7 +2325,7 @@ function updateSummary(){
 // ══ DASHBOARD: Ver button ══
 function renderRecordsTable(recs){
   const tb=document.getElementById('records-tbody');
-  if(!recs.length){tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">Sin registros aún.</td></tr>';return;}
+  if(!recs.length){tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">Sin registros en esta sección.</td></tr>';return;}
   const canMod=currentUser.role==='super'||currentUser.role==='admin', isSuper=currentUser.role==='super';
   const btn='padding:4px 9px;border-radius:5px;font-size:11px;font-weight:600;cursor:pointer;';
   tb.innerHTML=recs.map(r=>{
@@ -2339,6 +2341,7 @@ function renderRecordsTable(recs){
     <td><span class="status-badge ${st[0]}">${st[1]}</span>${extra}</td>
     <td><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
       <button onclick="verRegistro('${r.refCode}')" style="${btn}background:var(--accent-light);color:var(--accent);border:1px solid var(--accent2)">👁 Ver</button>
+      ${canMod&&r.status!=='ok'&&r.status!=='rejected'?`<button onclick="changeStatus('${r.refCode}','ok')" style="${btn}background:var(--accent);color:#fff;border:1px solid var(--accent)">Aprobar</button>`:''}
       ${canMod&&r.status!=='rejected'?`<button onclick="rechazarRegistro('${r.refCode}')" style="${btn}background:#fff;color:#c04f1a;border:1px solid #c04f1a">Rechazar</button>`:''}
       ${isSuper?`<button onclick="eliminarRegistro('${r.refCode}')" style="${btn}background:#c04f1a;color:#fff;border:1px solid #c04f1a">Eliminar</button>`:''}
       ${isSuper?`<select style="font-size:11px;padding:3px 6px" onchange="changeStatus('${r.refCode}',this.value)"><option value="pending" ${r.status==='pending'?'selected':''}>Pendiente</option><option value="ok" ${r.status==='ok'?'selected':''}>Aprobado</option><option value="review" ${r.status==='review'?'selected':''}>Revisión</option></select>`:''}
@@ -3000,6 +3003,26 @@ async function eliminarUsuario(i){
   users.splice(i,1);showToast('Usuario eliminado');renderUsersGrid();
 }
 
+
+// ══ DASHBOARD: secciones por estado ══
+var dashAll=[], dashFiltro='pending', dashQuery='';
+function setDashFiltro(f){dashFiltro=f;aplicarVistaDashboard();}
+function aplicarVistaDashboard(){
+  var grupo=function(r){return r.status==='ok'?'ok':r.status==='rejected'?'rejected':'pending';};
+  var n={pending:0,ok:0,rejected:0};
+  dashAll.forEach(function(r){n[grupo(r)]++;});
+  var tabs=[['pending','⏳ Pendientes',n.pending],['ok','✅ Aprobados',n.ok],['rejected','⛔ Rechazados',n.rejected],['all','Todos',dashAll.length]];
+  document.getElementById('dash-tabs').innerHTML=tabs.map(function(t){
+    var on=dashFiltro===t[0];
+    return '<button onclick="setDashFiltro(\''+t[0]+'\')" style="padding:6px 14px;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;border:1.5px solid '+(on?'var(--accent)':'var(--border2)')+';background:'+(on?'var(--accent)':'#fff')+';color:'+(on?'#fff':'var(--ink2)')+'">'+t[1]+' ('+t[2]+')</button>';
+  }).join('');
+  var q=(dashQuery||'').toLowerCase();
+  var list=dashAll.filter(function(r){
+    if(dashFiltro!=='all'&&grupo(r)!==dashFiltro) return false;
+    return !q||String(r.proveedor).toLowerCase().includes(q)||String(r.refCode).toLowerCase().includes(q)||String(r.producto).toLowerCase().includes(q);
+  });
+  renderRecordsTable(list);
+}
 // ══ INIT ══
 document.addEventListener('DOMContentLoaded', function() {
   // Init Supabase
