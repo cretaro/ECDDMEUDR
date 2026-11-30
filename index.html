@@ -779,6 +779,7 @@ table.records tr:hover td { background: var(--accent-light); }
   .login-card { border-radius: var(--r2); }
   #loginScreen { padding: 12px; }
 }
+.status-rejected{background:#fde8e8;color:#a32d2d}
 </style>
 </head>
 <body>
@@ -1488,14 +1489,15 @@ async function doLogin(){
   const btn=document.getElementById('btn-login-submit');
   btn.textContent='Verificando...';btn.disabled=true;
   // Try Supabase first, fallback to local users
-  let u = null;
+  let u = null, dbAnswered = false;
   if(getSupa()){
     try{
-      const {data,error}=await getSupa().from('eudr_usuarios').select('*').eq('email',e).eq('pass_hash',p).eq('activo',true).single();
-      if(data) u={id:data.id,name:data.nombre,email:data.email,pass:data.pass_hash,role:data.rol,company:data.empresa||'—',active:data.activo};
+      const r1=await getSupa().from('eudr_usuarios').select('*').eq('email',e).eq('pass_hash',p).eq('activo',true).single();
+      if(r1.data) u={id:r1.data.id,name:r1.data.nombre,email:r1.data.email,pass:r1.data.pass_hash,role:r1.data.rol,company:r1.data.empresa||'—',active:r1.data.activo};
+      else if(r1.error && r1.error.code==='PGRST116') dbAnswered=true;
     }catch(err){ console.warn('Supabase login fallback:',err); }
   }
-  if(!u) u=users.find(x=>x.email===e&&x.pass===p&&x.active);
+  if(!u && !dbAnswered) u=users.find(x=>x.email===e&&x.pass===p&&x.active);
   btn.textContent='Iniciar sesión →';btn.disabled=false;
   if(!u){document.getElementById('li-error').style.display='block';return;}
   currentUser=u;
@@ -1559,7 +1561,7 @@ function switchTab(t){
 
 // ══ DASHBOARD ══
 async function refreshDashboard(){
-  document.getElementById('th-actions').textContent=currentUser.role==='super'?'Acciones':'';
+  document.getElementById('th-actions').textContent='Acciones';
   if(getSupa()){
     try{
       const {data,error}=await getSupa().from('eudr_registros').select('*').order('created_at',{ascending:false}).limit(100);
@@ -1576,7 +1578,9 @@ async function refreshDashboard(){
         areaTotal: r.area_total_ha||0,
         fecha:     r.fecha_trans||'—',
         status:    r.status||'pending',
-        id:        r.id
+        id:        r.id,
+        archivoNombre: r.archivo_nombre||'',
+        verificacion:  r.verificacion_deforestacion||'sin_verificar',
       }));
       // Merge with local unsaved records
       const allRefs = new Set(mapped.map(r=>r.refCode));
@@ -1627,9 +1631,9 @@ async function renderUsersGrid(){
       <div class="user-card-name">${u.name}</div>
       <div class="user-card-email">${u.email}</div>
       <div class="user-card-meta">🏢 ${u.company}</div>
-      <div class="user-card-meta" style="margin-top:4px">Estado: <strong style="color:${u.active?'var(--accent)':'var(--warn)'}">${u.active?'Activo':'Inactivo'}</strong></div>
+      <div class="user-card-meta" style="margin-top:4px">Estado: <strong style="color:${u.active?'var(--accent)':'var(--warn)'}">${u.active?'Activo':'Bloqueado'}</strong></div>
       <div class="user-card-actions">
-        ${u.id!==currentUser.id?`<button class="btn-sm ${u.active?'danger':'primary'}" onclick="toggleActive(${i})">${u.active?'Desactivar':'Activar'}</button><button class="btn-sm" onclick="resetPass(${i})">Reset pass</button>`:'<span style="font-size:12px;color:var(--ink3)">(sesión actual)</span>'}
+        ${u.id!==currentUser.id?`<button class="btn-sm ${u.active?'danger':'primary'}" onclick="bloquearUsuario(${i})">${u.active?'Bloquear':'Desbloquear'}</button><button class="btn-sm danger" onclick="eliminarUsuario(${i})">Eliminar</button><button class="btn-sm" onclick="resetPass(${i})">Reset pass</button>`:'<span style="font-size:12px;color:var(--ink3)">(sesión actual)</span>'}
       </div>
     </div>`).join('');
 }
@@ -2319,17 +2323,27 @@ function updateSummary(){
 // ══ DASHBOARD: Ver button ══
 function renderRecordsTable(recs){
   const tb=document.getElementById('records-tbody');
-  if(!recs.length){tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">Sin registros aún.</td></tr>';return;}
-  tb.innerHTML=recs.map(r=>`<tr>
-    <td style="font-family:'DM Mono',monospace;font-size:11px;color:var(--accent)">${r.refCode}</td>
-    <td><strong>${r.proveedor}</strong><div style="font-size:11px;color:var(--ink3)">${r.municipio}, ${r.region}</div></td>
-    <td>${r.producto}</td><td>${r.areaTotal} ha</td>
+  if(!recs.length){tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">Sin registros aún.</td></tr>';return;}
+  const canMod=currentUser.role==='super'||currentUser.role==='admin', isSuper=currentUser.role==='super';
+  const btn='padding:4px 9px;border-radius:5px;font-size:11px;font-weight:600;cursor:pointer;';
+  tb.innerHTML=recs.map(r=>{
+    const st=r.status==='ok'?['status-ok','✅ Aprobado']:r.status==='review'?['status-review','⚠️ Revisión']:r.status==='rejected'?['status-rejected','⛔ Rechazado']:['status-pending','⏳ Pendiente'];
+    const extra=(r.archivoNombre?'<div style="font-size:10px;color:var(--accent);margin-top:3px">📎 Firmado</div>':'<div style="font-size:10px;color:var(--ink3);margin-top:3px">Sin documento</div>')
+      +(r.verificacion==='alerta'?'<div style="font-size:10px;color:#a32d2d;font-weight:700;margin-top:2px">🚨 Alerta deforestación</div>':r.verificacion==='sin_alerta'?'<div style="font-size:10px;color:var(--accent);margin-top:2px">🌳 Sin alerta</div>':'');
+    return `<tr>
+    <td style="font-family:'DM Mono',monospace;font-size:11px;color:var(--accent)">${escH(r.refCode)}</td>
+    <td><strong>${escH(r.proveedor)}</strong><div style="font-size:11px;color:var(--ink3)">${escH(r.municipio)}, ${escH(r.region)}</div></td>
+    <td>${escH(r.producto)}</td><td>${r.areaTotal} ha</td>
     <td>${parseFloat(r.totalKg).toLocaleString('es-CO')} kg</td>
-    <td style="font-size:12px">${r.fecha}</td>
-    <td><span class="status-badge ${r.status==='ok'?'status-ok':r.status==='review'?'status-review':'status-pending'}">${r.status==='ok'?'✅ Aprobado':r.status==='review'?'⚠️ Revisión':'⏳ Pendiente'}</span></td>
-    <td><button onclick="verRegistro('${r.refCode}')" style="background:var(--accent-light);color:var(--accent);border:1px solid var(--accent2);padding:4px 10px;border-radius:5px;font-size:11px;font-weight:600;cursor:pointer">👁 Ver</button></td>
-    <td>${currentUser.role==='super'?`<select style="font-size:11px;padding:3px 6px" onchange="changeStatus('${r.refCode}',this.value)"><option value="pending" ${r.status==='pending'?'selected':''}>Pendiente</option><option value="ok" ${r.status==='ok'?'selected':''}>Aprobado</option><option value="review" ${r.status==='review'?'selected':''}>Revisión</option></select>`:''}</td>
-  </tr>`).join('');
+    <td style="font-size:12px">${escH(r.fecha)}</td>
+    <td><span class="status-badge ${st[0]}">${st[1]}</span>${extra}</td>
+    <td><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+      <button onclick="verRegistro('${r.refCode}')" style="${btn}background:var(--accent-light);color:var(--accent);border:1px solid var(--accent2)">👁 Ver</button>
+      ${canMod&&r.status!=='rejected'?`<button onclick="rechazarRegistro('${r.refCode}')" style="${btn}background:#fff;color:#c04f1a;border:1px solid #c04f1a">Rechazar</button>`:''}
+      ${isSuper?`<button onclick="eliminarRegistro('${r.refCode}')" style="${btn}background:#c04f1a;color:#fff;border:1px solid #c04f1a">Eliminar</button>`:''}
+      ${isSuper?`<select style="font-size:11px;padding:3px 6px" onchange="changeStatus('${r.refCode}',this.value)"><option value="pending" ${r.status==='pending'?'selected':''}>Pendiente</option><option value="ok" ${r.status==='ok'?'selected':''}>Aprobado</option><option value="review" ${r.status==='review'?'selected':''}>Revisión</option></select>`:''}
+    </div></td>
+  </tr>`;}).join('');
 }
 
 // ══ VISOR DE REGISTRO ══
@@ -2425,6 +2439,7 @@ async function verRegistro(refCode) {
 
   window._visorRec = rec;
   window._visorParcelas = parcelas;
+  renderVisorExtras(rec);
 }
 
 function cerrarVisor(){
@@ -2873,6 +2888,116 @@ function agregarParcelaCentroide() {
   switchMapTab('map');
   setTimeout(renderMap, 150);
   showToast('Parcela "' + nombre + '" registrada por centroide — ' + area.toFixed(4) + ' ha');
+}
+
+
+// ══ UTIL / DOCUMENTOS / RECHAZO / VERIFICACION ══
+var BUCKET='documentos-firmados';
+function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function ptsOf(p){var x=p.puntos||p.points||[];if(typeof x==='string'){try{x=JSON.parse(x);}catch(ex){x=[];}}return Array.isArray(x)?x:[];}
+
+function renderVisorExtras(rec){
+  var body=document.getElementById('visor-body');
+  var puede=currentUser&&(currentUser.role==='super'||currentUser.role==='admin');
+  var sec='font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:18px 0 8px;padding-bottom:4px;border-bottom:2px solid var(--accent-light)';
+  var v=rec.verificacion_deforestacion||'sin_verificar', ref=escH(rec.ref_code);
+  var h='';
+  if(rec.status==='rejected') h+='<div style="background:#fde8e8;border-left:4px solid #c04f1a;padding:10px 14px;border-radius:6px;margin-top:14px;font-size:13px"><strong>Registro rechazado.</strong> '+escH(rec.motivo_rechazo||'Sin motivo indicado')+'</div>';
+  if(v==='alerta') h+='<div style="background:#a32d2d;color:#fff;padding:12px 14px;border-radius:6px;margin-top:14px;font-size:13px"><strong>🚨 ALERTA DE INCUMPLIMIENTO EUDR:</strong> se reportó deforestación posterior al 31/12/2020. '+escH(rec.verificacion_nota||'')+'</div>';
+  h+='<div style="'+sec+'">Documento firmado</div>';
+  h+=rec.archivo_nombre?'<div style="font-size:13px;margin-bottom:8px">📎 '+escH(rec.archivo_nombre)+' <button class="btn-sm primary" onclick="verDocumento()">Abrir</button></div>':'<div style="font-size:13px;color:var(--ink3);margin-bottom:8px">Aún no se ha cargado el documento firmado.</div>';
+  h+='<input type="file" id="vx-file" accept=".pdf,.jpg,.jpeg,.png" style="font-size:12px"> <button class="btn-sm primary" onclick="subirDocumento()">'+(rec.archivo_nombre?'Reemplazar':'Subir')+'</button><div style="font-size:11px;color:var(--ink3);margin-top:4px">PDF, JPG o PNG. Máximo 10 MB.</div>';
+  h+='<div style="'+sec+'">Verificación de no deforestación</div>';
+  h+='<div style="font-size:12px;color:var(--ink2);margin-bottom:8px">Exporte las parcelas en GeoJSON y cárguelas en GeoRoots Mapper para inspeccionarlas. Registre aquí el resultado de su revisión.</div>';
+  h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn-sm primary" onclick="exportarGeoJSON()">⬇ Exportar GeoJSON</button><a class="btn-sm" href="https://georoots.eu/mapper/" target="_blank" rel="noopener" style="text-decoration:none">Abrir GeoRoots Mapper ↗</a></div>';
+  if(puede) h+='<select id="vx-estado" style="font-size:13px;padding:6px;margin-right:6px"><option value="sin_verificar"'+(v==='sin_verificar'?' selected':'')+'>Sin verificar</option><option value="sin_alerta"'+(v==='sin_alerta'?' selected':'')+'>Sin alerta de deforestación</option><option value="alerta"'+(v==='alerta'?' selected':'')+'>Alerta de deforestación</option></select><input id="vx-nota" type="text" placeholder="Nota de la verificación" value="'+escH(rec.verificacion_nota||'')+'" style="font-size:13px;padding:6px;width:260px;max-width:100%"> <button class="btn-sm primary" onclick="guardarVerificacion()">Guardar</button>';
+  else h+='<div style="font-size:13px">Estado: <strong>'+(v==='alerta'?'Alerta de deforestación':v==='sin_alerta'?'Sin alerta':'Sin verificar')+'</strong></div>';
+  body.insertAdjacentHTML('beforeend',h);
+}
+
+async function subirDocumento(){
+  var rec=window._visorRec, db=getSupa(), f=document.getElementById('vx-file').files[0];
+  if(!db){showToast('Se requiere conexión a la base de datos','error');return;}
+  if(!f){showToast('Seleccione un archivo','error');return;}
+  if(f.size>10*1024*1024){showToast('El archivo supera 10 MB','error');return;}
+  if(!/\.(pdf|jpe?g|png)$/i.test(f.name)){showToast('Formato no permitido','error');return;}
+  var path=rec.ref_code+'/'+Date.now()+'_'+f.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+  var up=await db.storage.from(BUCKET).upload(path,f,{contentType:f.type});
+  if(up.error){showToast('Error al subir: '+up.error.message,'error');return;}
+  var old=rec.archivo_path;
+  var u=await db.from('eudr_registros').update({archivo_path:path,archivo_nombre:f.name}).eq('ref_code',rec.ref_code);
+  if(u.error){showToast('Error al guardar: '+u.error.message,'error');return;}
+  if(old) await db.storage.from(BUCKET).remove([old]);
+  showToast('Documento cargado');verRegistro(rec.ref_code);refreshDashboard();
+}
+async function verDocumento(){
+  var rec=window._visorRec, db=getSupa(), w=window.open('','_blank');
+  var r=await db.storage.from(BUCKET).createSignedUrl(rec.archivo_path,300);
+  if(r.error||!r.data){if(w)w.close();showToast('No se pudo abrir el documento','error');return;}
+  if(w) w.location=r.data.signedUrl;
+}
+async function guardarVerificacion(){
+  var rec=window._visorRec, db=getSupa();
+  var r=await db.from('eudr_registros').update({verificacion_deforestacion:document.getElementById('vx-estado').value,verificacion_nota:document.getElementById('vx-nota').value||null}).eq('ref_code',rec.ref_code);
+  if(r.error){showToast('Error: '+r.error.message,'error');return;}
+  showToast('Verificación guardada');verRegistro(rec.ref_code);refreshDashboard();
+}
+function exportarGeoJSON(){
+  var rec=window._visorRec, ps=window._visorParcelas||[];
+  if(!ps.length){showToast('El registro no tiene parcelas','error');return;}
+  var f6=function(n){return Math.round(parseFloat(n)*1e6)/1e6;};
+  var cc=/^colom/i.test(rec.pais||'')?'CO':null;
+  var feats=ps.map(function(p){
+    var pts=ptsOf(p), props={ProductionPlace:p.nombre||'',Area:parseFloat(p.area_ha)||0};
+    if(cc) props.ProducerCountry=cc;
+    if(pts.length>=3){
+      var ring=pts.map(function(q){return [f6(q.lng),f6(q.lat)];});
+      var a=ring[0],z=ring[ring.length-1]; if(a[0]!==z[0]||a[1]!==z[1]) ring.push(a.slice());
+      return {type:'Feature',properties:props,geometry:{type:'Polygon',coordinates:[ring]}};
+    }
+    var c=pts.length===1?pts[0]:{lat:p.centroid_lat,lng:p.centroid_lng};
+    return {type:'Feature',properties:props,geometry:{type:'Point',coordinates:[f6(c.lng),f6(c.lat)]}};
+  });
+  var blob=new Blob([JSON.stringify({type:'FeatureCollection',features:feats},null,1)],{type:'application/geo+json'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=rec.ref_code+'.geojson';a.click();
+  showToast('GeoJSON exportado');
+}
+
+async function rechazarRegistro(ref){
+  var motivo=prompt('Motivo del rechazo de '+ref+':');
+  if(motivo===null) return; motivo=motivo.trim();
+  if(!motivo){showToast('Debe indicar un motivo','error');return;}
+  var r=records.find(function(x){return x.refCode===ref;}); if(r) r.status='rejected';
+  var db=getSupa();
+  if(db){var u=await db.from('eudr_registros').update({status:'rejected',motivo_rechazo:motivo}).eq('ref_code',ref);
+    if(u.error){showToast('Error: '+u.error.message,'error');return;}}
+  showToast('Registro rechazado');refreshDashboard();
+}
+async function eliminarRegistro(ref){
+  if(!confirm('¿Eliminar definitivamente el registro '+ref+', sus parcelas y su documento? No se puede deshacer.')) return;
+  var db=getSupa();
+  if(db){
+    var g=await db.from('eudr_registros').select('archivo_path').eq('ref_code',ref).maybeSingle();
+    if(g.data&&g.data.archivo_path) await db.storage.from(BUCKET).remove([g.data.archivo_path]);
+    var d=await db.from('eudr_registros').delete().eq('ref_code',ref);
+    if(d.error){showToast('Error: '+d.error.message,'error');return;}
+  }
+  records=records.filter(function(x){return x.refCode!==ref;});
+  showToast('Registro eliminado');refreshDashboard();
+}
+async function bloquearUsuario(i){
+  var u=users[i], nuevo=!u.active, db=getSupa();
+  if(!confirm((nuevo?'¿Desbloquear a ':'¿Bloquear a ')+u.name+'?')) return;
+  if(db){var r=await db.from('eudr_usuarios').update({activo:nuevo}).eq('email',u.email);
+    if(r.error){showToast('Error: '+r.error.message,'error');return;}}
+  u.active=nuevo;showToast(nuevo?'Usuario desbloqueado':'Usuario bloqueado');renderUsersGrid();
+}
+async function eliminarUsuario(i){
+  var u=users[i], db=getSupa();
+  if(!confirm('¿Eliminar definitivamente a '+u.name+' ('+u.email+')?')) return;
+  if(db){var r=await db.from('eudr_usuarios').delete().eq('email',u.email);
+    if(r.error){showToast('Error: '+r.error.message,'error');return;}}
+  users.splice(i,1);showToast('Usuario eliminado');renderUsersGrid();
 }
 
 // ══ INIT ══
