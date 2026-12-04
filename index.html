@@ -804,13 +804,20 @@ table.records tr:hover td { background: var(--accent-light); }
         <div class="lf"><label>Correo electrónico</label><input type="text" id="li-user" placeholder="usuario@empresa.com" autocomplete="username"></div>
         <div class="lf"><label>Contraseña</label><input type="password" id="li-pass" placeholder="••••••••" autocomplete="current-password"></div>
         <button class="btn-login" id="btn-login-submit">Iniciar sesión →</button>
-        <div class="login-error" id="li-error">Usuario o contraseña incorrectos.</div>
+        <div class="login-error" id="li-error">Correo o contraseña incorrectos.</div>
+        <div id="li-info" style="display:none;background:var(--accent-light);border-left:4px solid var(--accent2);border-radius:var(--r);padding:9px 12px;font-size:12px;color:var(--accent);margin-top:10px"></div>
+        <div style="text-align:center;margin-top:12px"><a href="#" onclick="olvidoClave();return false" style="font-size:12px;color:var(--ink3)">¿Olvidó su contraseña?</a></div>
       </div>
 
       <!-- Panel: Registrarse -->
       <div id="register-panel" style="display:none">
         <div style="background:var(--accent-light);border-left:4px solid var(--accent);border-radius:var(--r);padding:9px 12px;font-size:12px;color:var(--accent);margin-bottom:14px">
-          🌱 Al registrarse obtendrá acceso de <strong>Proveedor</strong> para registrar sus datos y enviar declaraciones EUDR.
+          🔐 Para registrarse necesita el <strong>código de empresa</strong> que le entregó su exportador. Con ese código su cuenta queda vinculada a esa empresa y solo verá su propia información.
+        </div>
+        <div class="lf">
+          <label>Código de empresa *</label>
+          <input type="text" id="rg-codigo" placeholder="Ej: A1B2C3D4E5F6" autocomplete="off" style="text-transform:uppercase;letter-spacing:1px;font-family:'DM Mono',monospace">
+          <div id="err-codigo" style="color:var(--warn);font-size:11px;margin-top:2px;display:none">Ingrese el código que le entregó su empresa</div>
         </div>
         <div class="lf">
           <label>Nombre completo *</label>
@@ -832,11 +839,11 @@ table.records tr:hover td { background: var(--accent-light); }
           <input type="tel" id="rg-tel" placeholder="+57 300 123 4567">
         </div>
         <div class="lf">
-          <label>Contraseña * (mínimo 6 caracteres)</label>
+          <label>Contraseña * (mínimo 8 caracteres)</label>
           <input type="password" id="rg-pass" placeholder="••••••••" oninput="checkPasswordStrength(this.value)">
           <div id="pass-strength" style="height:4px;border-radius:2px;margin-top:4px;background:var(--border)"><div id="pass-bar" style="height:100%;border-radius:2px;width:0%;transition:all .3s"></div></div>
           <div id="pass-label" style="font-size:11px;color:var(--ink3);margin-top:2px">Ingrese una contraseña</div>
-          <div id="err-pass" style="color:var(--warn);font-size:11px;margin-top:2px;display:none">Mínimo 6 caracteres</div>
+          <div id="err-pass" style="color:var(--warn);font-size:11px;margin-top:2px;display:none">Mínimo 8 caracteres</div>
         </div>
         <div class="lf">
           <label>Confirmar contraseña *</label>
@@ -850,7 +857,7 @@ table.records tr:hover td { background: var(--accent-light); }
           </label>
           <div id="err-terms" style="color:var(--warn);font-size:11px;margin-top:2px;display:none">Debe aceptar los términos</div>
         </div>
-        <button class="btn-login" id="btn-register-submit" style="margin-top:12px">Crear cuenta de proveedor →</button>
+        <button class="btn-login" id="btn-register-submit" style="margin-top:12px">Crear cuenta →</button>
         <div class="login-error" id="rg-error" style="margin-top:8px;display:none">Este correo ya está registrado. Intente iniciar sesión.</div>
         <div id="rg-success" style="background:var(--accent-light);border-left:4px solid var(--accent2);border-radius:var(--r);padding:9px 12px;font-size:12px;color:var(--accent);margin-top:10px;display:none">
           ✅ <strong>¡Cuenta creada!</strong> Redirigiendo al inicio de sesión...
@@ -1257,53 +1264,41 @@ table.records tr:hover td { background: var(--accent-light); }
   <!-- USERS -->
   <div id="usersView" class="view-container">
     <main>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px">
-        <div><h2 style="font-family:'Playfair Display',serif;font-size:20px">Gestión de Usuarios</h2><p style="color:var(--ink3);font-size:13px">Cuentas y permisos de acceso al portal</p></div>
-        <button class="btn btn-primary" onclick="openNewUserModal()">＋ Nuevo usuario</button>
+      <div style="margin-bottom:16px">
+        <h2 style="font-family:'Playfair Display',serif;font-size:20px">Gestión de Usuarios</h2>
+        <p style="color:var(--ink3);font-size:13px" id="users-sub">Usuarios de su empresa</p>
+      </div>
+      <div class="section-card visible" style="margin-bottom:16px">
+        <div class="card-body">
+          <div style="font-size:12px;color:var(--ink3);margin-bottom:6px">Código para registrar proveedores de <strong id="code-empresa"></strong></div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <code id="code-val" style="font-family:'DM Mono',monospace;font-size:20px;letter-spacing:2px;background:var(--surface2);padding:8px 14px;border-radius:8px;border:1px solid var(--border)">—</code>
+            <button class="btn btn-secondary" onclick="copiarCodigo()">📋 Copiar</button>
+            <button class="btn btn-secondary" onclick="regenerarCodigoProv()">🔄 Generar nuevo código</button>
+          </div>
+          <p style="font-size:12px;color:var(--ink3);margin-top:8px">Entregue este código a sus proveedores: al registrarse en la pestaña «Registrarse» quedan vinculados a su empresa. Si el código se filtra, genere uno nuevo (los proveedores ya registrados no se afectan).</p>
+        </div>
       </div>
       <div class="users-grid" id="users-grid"></div>
     </main>
   </div>
 
-  <!-- SETTINGS -->
+  <!-- SETTINGS (solo super) -->
   <div id="settingsView" class="view-container">
     <main>
-      <h2 style="font-family:'Playfair Display',serif;font-size:20px;margin-bottom:18px">Configuración del Sistema</h2>
-      <div class="section-card visible">
-        <div class="card-header"><div class="card-header-icon">🔑</div><div><h2>Credenciales de acceso</h2><p>Edite usuarios y contraseñas directamente</p></div></div>
+      <h2 style="font-family:'Playfair Display',serif;font-size:20px;margin-bottom:18px">Empresas clientes</h2>
+      <div class="section-card visible" style="margin-bottom:16px">
+        <div class="card-header"><div class="card-header-icon">🏢</div><div><h2>Nueva empresa</h2><p>Cada empresa ve únicamente sus propios proveedores y registros</p></div></div>
         <div class="card-body">
-          <div class="info-alert">ℹ️ Cambios se aplican de inmediato en esta sesión. En producción use backend seguro.</div>
-          <div id="cred-list"></div>
-          <div class="btn-row"><span></span><button class="btn btn-primary" onclick="alert('✅ Guardado.')">💾 Guardar cambios</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input type="text" id="ne-nombre" placeholder="Nombre de la empresa cliente" style="flex:1;min-width:220px">
+            <button class="btn btn-primary" onclick="crearEmpresa()">＋ Crear empresa</button>
+          </div>
+          <div id="emp-result" style="display:none;margin-top:12px"></div>
         </div>
       </div>
+      <div id="emp-list"></div>
     </main>
-  </div>
-</div>
-
-<!-- MODAL NUEVO USUARIO -->
-<div class="modal-backdrop" id="modal-user">
-  <div class="modal">
-    <div class="modal-header"><h3>Nuevo Usuario</h3><button class="modal-close" onclick="closeModal()">✕</button></div>
-    <div class="modal-body">
-      <div class="form-grid one-col" style="gap:13px">
-        <div class="field"><label>Nombre completo</label><input type="text" id="nu-name" placeholder="Ej: Juan Pérez"></div>
-        <div class="field"><label>Correo / Usuario</label><input type="text" id="nu-email" placeholder="usuario@empresa.com"></div>
-        <div class="field"><label>Contraseña</label><input type="password" id="nu-pass" placeholder="Mínimo 6 caracteres"></div>
-        <div class="field"><label>Rol</label>
-          <select id="nu-role">
-            <option value="proveedor">🌱 Proveedor</option>
-            <option value="admin">🏢 Administrador de Empresa</option>
-            <option value="super">🔑 Administrador / Desarrollador</option>
-          </select>
-        </div>
-        <div class="field"><label>Empresa / Organización</label><input type="text" id="nu-company" placeholder="Ej: ExportCo S.A.S."></div>
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-secondary" onclick="closeModal()">Cancelar</button>
-      <button class="btn btn-primary" onclick="saveNewUser()">Crear usuario</button>
-    </div>
   </div>
 </div>
 
@@ -1377,89 +1372,65 @@ function showFieldError(id, errId, show) {
 
 // ── Register new provider ──
 async function doRegister() {
+  const codigo  = document.getElementById('rg-codigo').value.trim().toUpperCase();
   const nombre  = document.getElementById('rg-nombre').value.trim();
   const empresa = document.getElementById('rg-empresa').value.trim();
-  const email   = document.getElementById('rg-email').value.trim();
+  const email   = document.getElementById('rg-email').value.trim().toLowerCase();
   const tel     = document.getElementById('rg-tel').value.trim();
   const pass    = document.getElementById('rg-pass').value;
   const pass2   = document.getElementById('rg-pass2').value;
   const terms   = document.getElementById('rg-terms').checked;
+  const errEl   = document.getElementById('rg-error');
+  const btn     = document.getElementById('btn-register-submit');
+  const btnTxt  = 'Crear cuenta →';
 
-  // Validate all fields
   let valid = true;
-  valid = showFieldError('rg-nombre',  'err-nombre', !nombre)          && valid;
+  valid = showFieldError('rg-codigo',  'err-codigo',  !codigo)         && valid;
+  valid = showFieldError('rg-nombre',  'err-nombre',  !nombre)         && valid;
   valid = showFieldError('rg-empresa', 'err-empresa', !empresa)        && valid;
   valid = showFieldError('rg-email',   'err-email',   !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) && valid;
-  valid = showFieldError('rg-pass',    'err-pass',    pass.length < 6)  && valid;
+  valid = showFieldError('rg-pass',    'err-pass',    pass.length < 8)  && valid;
   valid = showFieldError('rg-pass2',   'err-pass2',   pass !== pass2)   && valid;
   valid = showFieldError('rg-terms',   'err-terms',   !terms)           && valid;
-
   if (!valid) return;
 
-  // Check duplicate email (local)
-  if (users.find(u => u.email === email)) {
-    document.getElementById('rg-error').style.display = 'block';
-    return;
-  }
-  document.getElementById('rg-error').style.display = 'none';
-
-  const btn = document.getElementById('btn-register-submit');
+  const db = getSupa();
+  const fail = function(msg){ errEl.textContent = msg; errEl.style.display = 'block'; btn.textContent = btnTxt; btn.disabled = false; };
+  errEl.style.display = 'none';
+  if (!db) { fail('Sin conexión con la base de datos. Intente de nuevo.'); return; }
   btn.textContent = 'Creando cuenta...'; btn.disabled = true;
 
-  // Save to Supabase
-  let savedToDb = false;
-  if(getSupa()){
-    try {
-      console.log('[EUDR] Registrando usuario:', email);
-      const { error } = await getSupa().from('eudr_usuarios').insert([{
-        nombre, email, pass_hash: pass, rol: 'proveedor',
-        empresa, activo: true
-      }]);
-      if (error) {
-        console.warn('Supabase register error:', error.code, error.message, error.details);
-        if (error.code === '23505') {
-          document.getElementById('rg-error').style.display = 'block';
-          btn.textContent = 'Crear cuenta de proveedor →'; btn.disabled = false;
-          return;
-        }
-        // Mostrar error real para diagnóstico
-        document.getElementById('rg-error').textContent = 'Error BD: ' + (error.message || error.code);
-        document.getElementById('rg-error').style.display = 'block';
-        btn.textContent = 'Crear cuenta de proveedor →'; btn.disabled = false;
-        return;
-      } else {
-        savedToDb = true;
-      }
-    } catch(e) { console.warn('Register DB error:', e); }
+  try {
+    const v = await db.rpc('validar_codigo', { p_codigo: codigo });
+    if (v.error) { fail('Error de conexión: ' + v.error.message); return; }
+    if (!v.data || !v.data.valido) { fail('Código de empresa inválido o vencido. Solicítelo a su empresa.'); return; }
+
+    const r = await db.auth.signUp({ email, password: pass,
+      options: { data: { nombre, empresa, telefono: tel, codigo } } });
+    if (r.error) {
+      const m = (r.error.message || '').toLowerCase();
+      fail(m.includes('already') || m.includes('registered') ? 'Este correo ya está registrado. Intente iniciar sesión.' : 'No se pudo crear la cuenta: ' + r.error.message);
+      return;
+    }
+    if (r.data.user && r.data.user.identities && r.data.user.identities.length === 0) {
+      fail('Este correo ya está registrado. Intente iniciar sesión.'); return;
+    }
+    btn.textContent = btnTxt; btn.disabled = false;
+    const ok = document.getElementById('rg-success');
+    if (r.data.session) {
+      const pf = await cargarPerfil();
+      if (pf.user) { ok.style.display = 'none'; entrarApp(pf.user); return; }
+    }
+    ok.innerHTML = '✅ <strong>¡Cuenta creada!</strong> ' + (r.data.session ? 'Ya puede iniciar sesión.' : 'Revise su correo para confirmar la cuenta y luego inicie sesión.');
+    ok.style.display = 'block';
+    ['rg-codigo','rg-nombre','rg-empresa','rg-tel','rg-pass','rg-pass2'].forEach(function(id){ document.getElementById(id).value = ''; });
+    document.getElementById('rg-terms').checked = false;
+    document.getElementById('pass-strength').className = 'input-strength';
+    document.getElementById('pass-label').textContent = 'Ingrese una contraseña';
+    setTimeout(function(){ switchAuthTab('login'); document.getElementById('li-user').value = email; document.getElementById('li-pass').focus(); }, 2500);
+  } catch (e) {
+    fail('Error inesperado: ' + (e.message || e));
   }
-
-  // Always add to local users array as fallback
-  const newUser = {
-    id: Date.now(), name: nombre, email, pass,
-    role: 'proveedor', company: empresa, active: true
-  };
-  users.push(newUser);
-
-  btn.textContent = 'Crear cuenta de proveedor →'; btn.disabled = false;
-
-  // Show success and pre-fill login
-  document.getElementById('rg-success').style.display = 'block';
-  document.getElementById('rg-nombre').value = '';
-  document.getElementById('rg-empresa').value = '';
-  document.getElementById('rg-email').value = '';
-  document.getElementById('rg-tel').value = '';
-  document.getElementById('rg-pass').value = '';
-  document.getElementById('rg-pass2').value = '';
-  document.getElementById('rg-terms').checked = false;
-  document.getElementById('pass-strength').className = 'input-strength';
-  document.getElementById('pass-label').textContent = 'Ingrese una contraseña';
-
-  // Auto-switch to login after 2s with pre-filled email
-  setTimeout(() => {
-    switchAuthTab('login');
-    document.getElementById('li-user').value = email;
-    document.getElementById('li-pass').focus();
-  }, 2000);
 }
 
 // ══ SUPABASE CONFIG (credentials hoisted above) ══
@@ -1474,47 +1445,94 @@ function showToast(msg, type='success') {
 }
 
 // ══ AUTH DATA ══
-let users=[
-  {id:1,name:'Administrador General',email:'admin@eudr.co',    pass:'super123',   role:'super',    company:'EUDR Dev',           active:true},
-  {id:2,name:'Empresa Exportadora',  email:'empresa@eudr.co',  pass:'empresa123', role:'admin',    company:'ExportCo S.A.S.',    active:true},
-  {id:3,name:'Proveedor Demo',       email:'proveedor@eudr.co',pass:'prov123',    role:'proveedor',company:'Finca El Paraíso',   active:true},
-];
+let users=[];
 let currentUser=null,records=[];
 const RLABELS={super:'Superadministrador',admin:'Admin de Empresa',proveedor:'Proveedor'};
 const RICONS ={super:'🔑',admin:'🏢',proveedor:'🌱'};
 const RCSS   ={super:'role-super',admin:'role-admin',proveedor:'role-prov'};
 const RBCSS  ={super:'super',admin:'admin',proveedor:'prov'};
 
-async function doLogin(){
-  const e=document.getElementById('li-user').value.trim(),p=document.getElementById('li-pass').value;
-  const btn=document.getElementById('btn-login-submit');
-  btn.textContent='Verificando...';btn.disabled=true;
-  // Try Supabase first, fallback to local users
-  let u = null, dbAnswered = false;
-  if(getSupa()){
-    try{
-      const r1=await getSupa().from('eudr_usuarios').select('*').eq('email',e).eq('pass_hash',p).eq('activo',true).single();
-      if(r1.data) u={id:r1.data.id,name:r1.data.nombre,email:r1.data.email,pass:r1.data.pass_hash,role:r1.data.rol,company:r1.data.empresa||'—',active:r1.data.activo};
-      else if(r1.error && r1.error.code==='PGRST116') dbAnswered=true;
-    }catch(err){ console.warn('Supabase login fallback:',err); }
-  }
-  if(!u && !dbAnswered) u=users.find(x=>x.email===e&&x.pass===p&&x.active);
-  btn.textContent='Iniciar sesión →';btn.disabled=false;
-  if(!u){document.getElementById('li-error').style.display='block';return;}
+async function cargarPerfil(){
+  const db=getSupa(); if(!db) return {error:'Sin conexión con la base de datos.'};
+  const r=await db.rpc('mi_perfil');
+  if(r.error) return {error:'No se pudo cargar su perfil: '+r.error.message};
+  const p=r.data;
+  if(!p) return {error:'Su cuenta no tiene perfil. Contacte a su administrador.'};
+  if(!p.activo) return {error:'Su cuenta está bloqueada o su empresa está inactiva. Contacte a su administrador.'};
+  return {user:{id:p.id,name:p.nombre,email:p.email,role:p.rol,company:p.org_nombre||p.empresa||'—',finca:p.empresa||'',org_id:p.org_id,codigo:p.codigo_proveedor||null,active:true}};
+}
+function entrarApp(u){
   currentUser=u;
   document.getElementById('loginScreen').style.display='none';
   document.getElementById('appShell').style.display='flex'; document.getElementById('appShell').style.flexDirection='column';
   applyRoleUI();
 }
-// keydown listeners added in INIT block
+function loginMsg(msg,esError){
+  const er=document.getElementById('li-error'), inf=document.getElementById('li-info');
+  er.style.display='none'; inf.style.display='none';
+  if(!msg) return;
+  if(esError){er.textContent=msg;er.style.display='block';} else {inf.textContent=msg;inf.style.display='block';}
+}
+async function doLogin(){
+  const e=document.getElementById('li-user').value.trim().toLowerCase(),p=document.getElementById('li-pass').value;
+  const btn=document.getElementById('btn-login-submit');
+  loginMsg('');
+  if(!e||!p){loginMsg('Ingrese correo y contraseña.',true);return;}
+  const db=getSupa();
+  if(!db){loginMsg('Sin conexión con la base de datos. Intente de nuevo.',true);return;}
+  btn.textContent='Verificando...';btn.disabled=true;
+  try{
+    const r=await db.auth.signInWithPassword({email:e,password:p});
+    if(r.error){
+      const m=(r.error.message||'').toLowerCase();
+      loginMsg(m.includes('confirm')?'Debe confirmar su correo antes de ingresar.':'Correo o contraseña incorrectos.',true);
+      return;
+    }
+    const pf=await cargarPerfil();
+    if(pf.error){await db.auth.signOut();loginMsg(pf.error,true);return;}
+    entrarApp(pf.user);
+  }catch(err){
+    loginMsg('Error de conexión: '+(err.message||err),true);
+  }finally{
+    btn.textContent='Iniciar sesión →';btn.disabled=false;
+  }
+}
+async function olvidoClave(){
+  const e=document.getElementById('li-user').value.trim().toLowerCase();
+  const db=getSupa();
+  if(!e){loginMsg('Escriba su correo en el campo de arriba y vuelva a pulsar «¿Olvidó su contraseña?».',true);return;}
+  if(!db){loginMsg('Sin conexión con la base de datos.',true);return;}
+  const r=await db.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});
+  if(r.error){loginMsg('No se pudo enviar el correo: '+r.error.message,true);return;}
+  loginMsg('Si el correo está registrado, recibirá un enlace para crear una nueva contraseña.',false);
+}
+function mostrarCambioClave(){
+  if(document.getElementById('ov-clave')) return;
+  const ov=document.createElement('div');
+  ov.id='ov-clave';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20000;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML='<div style="background:#fff;border-radius:12px;padding:24px;max-width:380px;width:100%"><h3 style="font-family:Playfair Display,serif;margin-bottom:6px">Nueva contraseña</h3><p style="font-size:12px;color:#666;margin-bottom:12px">Escriba su nueva contraseña (mínimo 8 caracteres).</p><input type="password" id="nc-pass" placeholder="Nueva contraseña" style="width:100%;padding:10px;border:1.5px solid #ccc;border-radius:8px;margin-bottom:8px"><input type="password" id="nc-pass2" placeholder="Repetir contraseña" style="width:100%;padding:10px;border:1.5px solid #ccc;border-radius:8px;margin-bottom:8px"><div id="nc-err" style="color:#c45c1a;font-size:12px;min-height:16px;margin-bottom:8px"></div><button class="btn btn-primary" style="width:100%" onclick="guardarNuevaClave()">Guardar contraseña</button></div>';
+  document.body.appendChild(ov);
+}
+async function guardarNuevaClave(){
+  const a=document.getElementById('nc-pass').value,b=document.getElementById('nc-pass2').value,er=document.getElementById('nc-err');
+  if(a.length<8){er.textContent='Mínimo 8 caracteres.';return;}
+  if(a!==b){er.textContent='Las contraseñas no coinciden.';return;}
+  const r=await getSupa().auth.updateUser({password:a});
+  if(r.error){er.textContent=r.error.message;return;}
+  document.getElementById('ov-clave').remove();
+  showToast('Contraseña actualizada');
+  const pf=await cargarPerfil(); if(pf.user) entrarApp(pf.user);
+}
 
-function doLogout(){
-  currentUser=null;
+async function doLogout(){
+  try{ const db=getSupa(); if(db) await db.auth.signOut(); }catch(e){}
+  currentUser=null; records=[]; dashAll=[]; users=[];
   document.getElementById('appShell').style.display='none';
   document.getElementById('loginScreen').style.display='flex';
   document.getElementById('li-user').value='';
   document.getElementById('li-pass').value='';
-  document.getElementById('li-error').style.display='none';
+  loginMsg('');
 }
 
 function applyRoleUI(){
@@ -1531,7 +1549,7 @@ function applyRoleUI(){
   b.className='role-banner '+RBCSS[u.role];
   // tabs
   document.getElementById('tab-dash').classList.toggle('hidden',u.role==='proveedor');
-  document.getElementById('tab-users').classList.toggle('hidden',u.role!=='super');
+  document.getElementById('tab-users').classList.toggle('hidden',u.role==='proveedor');
   document.getElementById('tab-settings').classList.toggle('hidden',u.role!=='super');
   // readonly mode for admin
   const ro=u.role==='admin';
@@ -1556,7 +1574,7 @@ function switchTab(t){
   });
   if(t==='dash')refreshDashboard();
   if(t==='users')renderUsersGrid();
-  if(t==='settings')renderCredSettings();
+  if(t==='settings')renderEmpresas();
   if(t==='form'&&mapState.initialized)setTimeout(renderMap,80);
 }
 
@@ -1619,55 +1637,106 @@ async function changeStatus(ref,s){
 
 // ══ USERS ══
 async function renderUsersGrid(){
-  if(getSupa()){
-    try{
-      const {data,error}=await getSupa().from('eudr_usuarios').select('*').order('created_at');
-      if(!error && data && data.length>0){
-        users=data.map(u=>({id:u.id,name:u.nombre,email:u.email,pass:u.pass_hash,role:u.rol,company:u.empresa||'—',active:u.activo}));
-      }
-    }catch(e){console.warn('Users load:',e);}
+  const db=getSupa(); if(!db||!currentUser) return;
+  const {data,error}=await db.from('eudr_usuarios').select('*').order('created_at');
+  if(error){showToast('Error: '+error.message,'error');return;}
+  let orgs={};
+  if(currentUser.role==='super'){
+    const eo=await db.from('empresas').select('id,nombre');
+    (eo.data||[]).forEach(function(e){orgs[e.id]=e.nombre;});
   }
-  document.getElementById('users-grid').innerHTML=users.map((u,i)=>`
-    <div class="user-card">
-      <span class="user-card-role ${u.role==='super'?'uc-super':u.role==='admin'?'uc-admin':'uc-prov'}">${RLABELS[u.role]}</span>
-      <div class="user-card-name">${u.name}</div>
-      <div class="user-card-email">${u.email}</div>
-      <div class="user-card-meta">🏢 ${u.company}</div>
-      <div class="user-card-meta" style="margin-top:4px">Estado: <strong style="color:${u.active?'var(--accent)':'var(--warn)'}">${u.active?'Activo':'Bloqueado'}</strong></div>
-      <div class="user-card-actions">
-        ${u.id!==currentUser.id?`<button class="btn-sm ${u.active?'danger':'primary'}" onclick="bloquearUsuario(${i})">${u.active?'Bloquear':'Desbloquear'}</button><button class="btn-sm danger" onclick="eliminarUsuario(${i})">Eliminar</button><button class="btn-sm" onclick="resetPass(${i})">Reset pass</button>`:'<span style="font-size:12px;color:var(--ink3)">(sesión actual)</span>'}
-      </div>
-    </div>`).join('');
+  users=(data||[]).map(function(u){return {id:u.id,authId:u.auth_id,name:u.nombre,email:u.email,role:u.rol,company:u.empresa||'—',org:orgs[u.org_id]||'',active:u.activo};});
+  document.getElementById('code-empresa').textContent=currentUser.company;
+  document.getElementById('code-val').textContent=currentUser.codigo||'—';
+  document.getElementById('users-sub').textContent=currentUser.role==='super'?'Todos los usuarios de todas las empresas':'Usuarios de su empresa';
+  document.getElementById('users-grid').innerHTML=users.map(function(u,i){
+    const puede=u.id!==currentUser.id&&(currentUser.role==='super'||u.role==='proveedor');
+    return '<div class="user-card">'+
+      '<span class="user-card-role '+(u.role==='super'?'uc-super':u.role==='admin'?'uc-admin':'uc-prov')+'">'+RLABELS[u.role]+'</span>'+
+      '<div class="user-card-name">'+escH(u.name)+'</div>'+
+      '<div class="user-card-email">'+escH(u.email)+'</div>'+
+      '<div class="user-card-meta">🌱 '+escH(u.company)+'</div>'+
+      (u.org?'<div class="user-card-meta">🏢 '+escH(u.org)+'</div>':'')+
+      '<div class="user-card-meta" style="margin-top:4px">Estado: <strong style="color:'+(u.active?'var(--accent)':'var(--warn)')+'">'+(u.active?'Activo':'Bloqueado')+'</strong></div>'+
+      '<div class="user-card-actions">'+(puede?
+        '<button class="btn-sm '+(u.active?'danger':'primary')+'" onclick="bloquearUsuario('+i+')">'+(u.active?'Bloquear':'Desbloquear')+'</button>'+
+        '<button class="btn-sm danger" onclick="eliminarUsuario('+i+')">Eliminar</button>'+
+        '<button class="btn-sm" onclick="enviarEnlaceClave('+i+')">Enviar enlace de clave</button>'
+        :(u.id===currentUser.id?'<span style="font-size:12px;color:var(--ink3)">(sesión actual)</span>':''))+'</div></div>';
+  }).join('');
 }
-function toggleActive(i){users[i].active=!users[i].active;renderUsersGrid();}
-function resetPass(i){const np=prompt(`Nueva contraseña para ${users[i].name}:`);if(np&&np.length>=4){users[i].pass=np;alert('Contraseña actualizada.');}else if(np)alert('Mínimo 4 caracteres.');}
-function openNewUserModal(){document.getElementById('modal-user').classList.add('open');}
-function closeModal(){document.getElementById('modal-user').classList.remove('open');}
-async function saveNewUser(){
-  const name=document.getElementById('nu-name').value.trim(),email=document.getElementById('nu-email').value.trim(),
-        pass=document.getElementById('nu-pass').value,role=document.getElementById('nu-role').value,
-        company=document.getElementById('nu-company').value.trim();
-  if(!name||!email||!pass){alert('Complete nombre, correo y contraseña.');return;}
-  if(users.find(u=>u.email===email)){alert('Ya existe ese correo.');return;}
-  const newU={id:Date.now(),name,email,pass,role,company:company||'—',active:true};
-  users.push(newU);
-  if(getSupa()){
-    try{
-      await getSupa().from('eudr_usuarios').insert([{nombre:name,email,pass_hash:pass,rol:role,empresa:company||null,activo:true}]);
-      showToast('Usuario creado en la base de datos');
-    }catch(e){console.warn('User save error:',e);showToast('Usuario creado localmente','error');}
-  }
-  closeModal();renderUsersGrid();
+async function enviarEnlaceClave(i){
+  const u=users[i], db=getSupa();
+  if(!confirm('¿Enviar a '+u.email+' un correo para crear una nueva contraseña?')) return;
+  const r=await db.auth.resetPasswordForEmail(u.email,{redirectTo:location.origin+location.pathname});
+  if(r.error){showToast('Error: '+r.error.message,'error');return;}
+  showToast('Enlace enviado a '+u.email);
+}
+function copiarCodigo(){
+  const c=currentUser&&currentUser.codigo; if(!c) return;
+  if(navigator.clipboard) navigator.clipboard.writeText(c).then(function(){showToast('Código copiado');});
+  else prompt('Copie el código:',c);
+}
+async function regenerarCodigoProv(){
+  if(!confirm('Se generará un código nuevo. El código anterior dejará de funcionar para nuevos registros. ¿Continuar?')) return;
+  const r=await getSupa().rpc('regenerar_codigo_proveedor',{p_empresa:null});
+  if(r.error){showToast('Error: '+r.error.message,'error');return;}
+  currentUser.codigo=r.data; document.getElementById('code-val').textContent=r.data; showToast('Código nuevo generado');
 }
 
-// ══ SETTINGS ══
-function renderCredSettings(){
-  document.getElementById('cred-list').innerHTML=users.map((u,i)=>`
-    <div style="display:grid;grid-template-columns:1fr 1fr 140px;gap:10px;align-items:end;padding:11px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);margin-bottom:8px">
-      <div class="field"><label>${RICONS[u.role]} ${u.name}</label><input type="text" value="${u.email}" onchange="users[${i}].email=this.value"></div>
-      <div class="field"><label>Contraseña</label><input type="text" value="${u.pass}" onchange="users[${i}].pass=this.value"></div>
-      <div class="field"><label>Estado</label><select onchange="users[${i}].active=this.value==='1'"><option value="1" ${u.active?'selected':''}>Activo</option><option value="0" ${!u.active?'selected':''}>Inactivo</option></select></div>
-    </div>`).join('');
+// ══ EMPRESAS (solo super) ══
+async function renderEmpresas(){
+  const db=getSupa(); if(!db||!currentUser||currentUser.role!=='super') return;
+  const [e,u]=await Promise.all([db.from('empresas').select('*').order('created_at'),db.from('eudr_usuarios').select('org_id,rol')]);
+  if(e.error){showToast('Error: '+e.error.message,'error');return;}
+  const cnt={};(u.data||[]).forEach(function(x){const k=x.org_id+'|'+x.rol;cnt[k]=(cnt[k]||0)+1;});
+  document.getElementById('emp-list').innerHTML=(e.data||[]).map(function(x){
+    return '<div class="section-card visible" style="margin-bottom:12px"><div class="card-body">'+
+      '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">'+
+      '<div><strong style="font-size:15px">'+escH(x.nombre)+'</strong> <span style="font-size:11px;font-weight:700;color:'+(x.activa?'var(--accent)':'var(--warn)')+'">'+(x.activa?'● Activa':'● Inactiva')+'</span>'+
+      '<div style="font-size:12px;color:var(--ink3);margin-top:3px">'+(cnt[x.id+'|admin']||0)+' admin · '+(cnt[x.id+'|proveedor']||0)+' proveedores</div></div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
+      '<button class="btn btn-primary" onclick="codigoAdmin(\''+x.id+'\')">🔑 Código de administrador</button>'+
+      '<button class="btn btn-secondary" onclick="regenProvEmpresa(\''+x.id+'\')">🔄 Código proveedores</button>'+
+      '<button class="btn btn-secondary" onclick="toggleEmpresa(\''+x.id+'\','+(!x.activa)+')">'+(x.activa?'Desactivar':'Activar')+'</button></div></div>'+
+      '<div style="margin-top:10px;font-size:12px;color:var(--ink3)">Código de proveedores: <code style="font-family:\'DM Mono\',monospace;font-size:14px;color:var(--ink);letter-spacing:1px">'+escH(x.codigo_proveedor)+'</code></div>'+
+      '</div></div>';
+  }).join('');
+}
+function mostrarResultadoEmpresa(html){
+  const el=document.getElementById('emp-result');
+  el.innerHTML=html; el.style.display='block';
+}
+async function crearEmpresa(){
+  const n=document.getElementById('ne-nombre').value.trim();
+  if(!n){showToast('Escriba el nombre de la empresa','error');return;}
+  const r=await getSupa().rpc('crear_empresa',{p_nombre:n});
+  if(r.error){showToast('Error: '+r.error.message,'error');return;}
+  document.getElementById('ne-nombre').value='';
+  showToast('Empresa creada');
+  await renderEmpresas();
+  codigoAdmin(r.data.id);
+}
+async function codigoAdmin(id){
+  const r=await getSupa().rpc('generar_codigo_admin',{p_empresa:id,p_horas:72});
+  if(r.error){showToast('Error: '+r.error.message,'error');return;}
+  const exp=new Date(r.data.expira).toLocaleString('es-CO');
+  mostrarResultadoEmpresa('<div style="background:var(--accent-light);border-left:4px solid var(--accent);border-radius:var(--r);padding:12px 14px;font-size:13px">'+
+    '<div>Código de <strong>administrador</strong> (un solo uso, vence el '+escH(exp)+'):</div>'+
+    '<div style="font-family:\'DM Mono\',monospace;font-size:22px;letter-spacing:2px;margin:6px 0">'+escH(r.data.codigo)+'</div>'+
+    '<div style="font-size:12px;color:var(--ink2)">Envíeselo al administrador del cliente: debe abrir la app, ir a «Registrarse» e ingresar este código. Su cuenta quedará como administrador de esa empresa.</div></div>');
+}
+async function regenProvEmpresa(id){
+  if(!confirm('¿Generar un código de proveedores nuevo para esta empresa?')) return;
+  const r=await getSupa().rpc('regenerar_codigo_proveedor',{p_empresa:id});
+  if(r.error){showToast('Error: '+r.error.message,'error');return;}
+  showToast('Código de proveedores actualizado'); renderEmpresas();
+}
+async function toggleEmpresa(id,activa){
+  if(!confirm(activa?'¿Activar esta empresa?':'¿Desactivar esta empresa? Sus usuarios no podrán ver ni registrar datos.')) return;
+  const r=await getSupa().from('empresas').update({activa:activa}).eq('id',id).select();
+  if(r.error||!r.data||!r.data.length){showToast('No se pudo actualizar','error');return;}
+  showToast(activa?'Empresa activada':'Empresa desactivada'); renderEmpresas();
 }
 
 // ══ FORM STEPS ══
@@ -2924,7 +2993,7 @@ async function subirDocumento(){
   if(!f){showToast('Seleccione un archivo','error');return;}
   if(f.size>10*1024*1024){showToast('El archivo supera 10 MB','error');return;}
   if(!/\.(pdf|jpe?g|png)$/i.test(f.name)){showToast('Formato no permitido','error');return;}
-  var path=rec.ref_code+'/'+Date.now()+'_'+f.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+  var path=(rec.org_id||currentUser.org_id)+'/'+rec.ref_code+'/'+Date.now()+'_'+f.name.replace(/[^a-zA-Z0-9._-]/g,'_');
   var up=await db.storage.from(BUCKET).upload(path,f,{contentType:f.type});
   if(up.error){showToast('Error al subir: '+up.error.message,'error');return;}
   var old=rec.archivo_path;
@@ -2991,16 +3060,16 @@ async function eliminarRegistro(ref){
 async function bloquearUsuario(i){
   var u=users[i], nuevo=!u.active, db=getSupa();
   if(!confirm((nuevo?'¿Desbloquear a ':'¿Bloquear a ')+u.name+'?')) return;
-  if(db){var r=await db.from('eudr_usuarios').update({activo:nuevo}).eq('email',u.email);
-    if(r.error){showToast('Error: '+r.error.message,'error');return;}}
+  var r=await db.from('eudr_usuarios').update({activo:nuevo}).eq('id',u.id).select();
+  if(r.error||!r.data||!r.data.length){showToast('No se pudo actualizar el usuario','error');return;}
   u.active=nuevo;showToast(nuevo?'Usuario desbloqueado':'Usuario bloqueado');renderUsersGrid();
 }
 async function eliminarUsuario(i){
   var u=users[i], db=getSupa();
-  if(!confirm('¿Eliminar definitivamente a '+u.name+' ('+u.email+')?')) return;
-  if(db){var r=await db.from('eudr_usuarios').delete().eq('email',u.email);
-    if(r.error){showToast('Error: '+r.error.message,'error');return;}}
-  users.splice(i,1);showToast('Usuario eliminado');renderUsersGrid();
+  if(!confirm('¿Eliminar definitivamente a '+u.name+' ('+u.email+')? Perderá el acceso a la app.')) return;
+  var r=await db.rpc('eliminar_usuario',{p_id:u.id});
+  if(r.error){showToast('Error: '+r.error.message,'error');return;}
+  showToast('Usuario eliminado');renderUsersGrid();
 }
 
 
@@ -3028,13 +3097,19 @@ document.addEventListener('DOMContentLoaded', function() {
   // Init Supabase
   if(window.supabase){
     supa = window.supabase.createClient(SUPA_URL_H, SUPA_KEY_H);
-    console.log('✅ Supabase conectado');
-    getSupa().from('eudr_usuarios').select('count',{count:'exact',head:true}).then(function(res){
-      const el = document.getElementById('db-status');
-      if(res.error){
-        if(el){ el.textContent='🔴 BD error'; el.style.color='#f0c890'; }
-      } else {
-        if(el){ el.textContent='🟢 BD conectada'; el.style.color='#a8d4a0'; }
+    const db = getSupa();
+    const el = document.getElementById('db-status');
+    db.rpc('validar_codigo',{p_codigo:'-'}).then(function(res){
+      if(res.error){ if(el){ el.textContent='🔴 BD error'; el.style.color='#f0c890'; } }
+      else { if(el){ el.textContent='🟢 BD conectada'; el.style.color='#a8d4a0'; } }
+    });
+    // Enlace de recuperación de contraseña
+    db.auth.onAuthStateChange(function(ev){ if(ev==='PASSWORD_RECOVERY') setTimeout(mostrarCambioClave,0); });
+    // Restaurar sesión abierta
+    db.auth.getSession().then(async function(r){
+      if(r.data && r.data.session && !document.getElementById('ov-clave')){
+        const pf = await cargarPerfil();
+        if(pf.user) entrarApp(pf.user); else { await db.auth.signOut(); if(pf.error) loginMsg(pf.error,true); }
       }
     });
   } else {
@@ -3054,7 +3129,7 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('btn-register-submit').addEventListener('click', doRegister);
 
   // Enter key on register fields
-  ['rg-nombre','rg-empresa','rg-email','rg-tel','rg-pass','rg-pass2'].forEach(function(id){
+  ['rg-codigo','rg-nombre','rg-empresa','rg-email','rg-tel','rg-pass','rg-pass2'].forEach(function(id){
     var el = document.getElementById(id);
     if(el) el.addEventListener('keydown', function(e){ if(e.key==='Enter') doRegister(); });
   });
