@@ -1552,7 +1552,7 @@ function applyRoleUI(){
   document.getElementById('tab-users').classList.toggle('hidden',u.role==='proveedor');
   document.getElementById('tab-settings').classList.toggle('hidden',u.role!=='super');
   // readonly mode for admin
-  const ro=u.role==='admin';
+  const ro=false; // el administrador de empresa también puede registrar
   document.getElementById('ro-notice').classList.toggle('show',ro);
   document.querySelectorAll('#step1 input, #step1 select, #step3 input, #step3 select, #step3 textarea').forEach(el=>{
     if(ro){el.disabled=true;}else{el.disabled=false;}
