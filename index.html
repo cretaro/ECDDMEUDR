@@ -1282,8 +1282,6 @@ table.records tr:hover td { background: var(--accent-light); }
             <div class="field"><label>Contacto del importador</label><input type="text" id="exp-f-importador_contacto" placeholder="Nombre y correo"></div>
             <div class="field"><label>País de despacho en la UE</label><select id="exp-f-pais_despacho_ue" class="exp-pais-ue"></select></div>
             <div class="field"><label>Contrato</label><input type="text" id="exp-f-contrato"></div>
-            <div class="field"><label>Lote</label><input type="text" id="exp-f-lote"></div>
-            <div class="field"><label>Marca ICO</label><input type="text" id="exp-f-marca_ico" placeholder="Ej: 3-0042-0123"></div>
             <div class="field"><label>Puerto de embarque</label><input type="text" id="exp-f-puerto_embarque" placeholder="Ej: Buenaventura"></div>
             <div class="field"><label>Fecha de embarque</label><input type="date" id="exp-f-fecha_embarque"></div>
             <div class="field"><label>Código HS</label><input type="text" id="exp-f-codigo_hs" value="090111"></div>
@@ -1302,11 +1300,11 @@ table.records tr:hover td { background: var(--accent-light); }
       <div class="records-table-wrap">
         <div class="records-table-head">
           <h3>Exportaciones</h3>
-          <input type="text" style="width:200px;font-size:13px;padding:6px 11px" placeholder="🔍 Código, importador, lote..." oninput="expQuery=this.value;pintarListaExportaciones()">
+          <input type="text" style="width:200px;font-size:13px;padding:6px 11px" placeholder="🔍 Código, importador, marca ICO..." oninput="expQuery=this.value;pintarListaExportaciones()">
         </div>
         <div style="overflow-x:auto">
           <table class="records">
-            <thead><tr><th>Código</th><th id="exp-th-empresa">Empresa</th><th>Importador</th><th>Embarque</th><th>Registros</th><th>Kg</th><th>Ha</th><th>Estado</th><th></th></tr></thead>
+            <thead><tr><th>Código</th><th id="exp-th-empresa">Empresa</th><th>Importador</th><th>Embarque</th><th>Lotes ICO</th><th>Kg</th><th>Ha</th><th>Estado</th><th></th></tr></thead>
             <tbody id="exp-tbody"></tbody>
           </table>
         </div>
@@ -1580,7 +1578,7 @@ async function guardarNuevaClave(){
 
 async function doLogout(){
   try{ const db=getSupa(); if(db) await db.auth.signOut(); }catch(e){}
-  currentUser=null; records=[]; dashAll=[]; users=[]; expAll=[]; expRegs=[]; expMap={}; expSel=null;
+  currentUser=null; records=[]; dashAll=[]; users=[]; expAll=[]; expRegs=[]; expLotes=[]; expMap={}; expPorRegistro={}; expSel=null;
   document.getElementById('appShell').style.display='none';
   document.getElementById('loginScreen').style.display='flex';
   document.getElementById('li-user').value='';
@@ -1657,7 +1655,6 @@ async function refreshDashboard(){
         id:        r.id,
         archivoNombre: r.archivo_nombre||'',
         verificacion:  r.verificacion_deforestacion||'sin_verificar',
-        exportacionId: r.exportacion_id||null,
       }));
       await cargarMapaExportaciones();
       // Merge with local unsaved records
@@ -2426,7 +2423,7 @@ function renderRecordsTable(recs){
     const extra=(r.archivoNombre?'<div style="font-size:10px;color:var(--accent);margin-top:3px">📎 Firmado</div>':'<div style="font-size:10px;color:var(--ink3);margin-top:3px">Sin documento</div>')
       +(r.verificacion==='alerta'?'<div style="font-size:10px;color:#a32d2d;font-weight:700;margin-top:2px">🚨 Alerta deforestación</div>':r.verificacion==='sin_alerta'?'<div style="font-size:10px;color:var(--accent);margin-top:2px">🌳 Sin alerta</div>':'');
     return `<tr>
-    <td style="font-family:'DM Mono',monospace;font-size:11px;color:var(--accent)">${escH(r.refCode)}${r.exportacionId&&expMap[r.exportacionId]?`<div style="font-size:10px;color:var(--ink2);margin-top:3px;white-space:nowrap">📦 ${escH(expMap[r.exportacionId].codigo)}</div>`:''}</td>
+    <td style="font-family:'DM Mono',monospace;font-size:11px;color:var(--accent)">${escH(r.refCode)}${(expPorRegistro[r.id]||[]).map(x=>`<div style="font-size:10px;color:var(--ink2);margin-top:3px;white-space:nowrap">📦 ${escH(x.codigo)} · ${escH(x.marca_ico)}</div>`).join('')}</td>
     <td><strong>${escH(r.proveedor)}</strong><div style="font-size:11px;color:var(--ink3)">${escH(r.municipio)}, ${escH(r.region)}</div></td>
     <td>${escH(r.producto)}</td><td>${r.areaTotal} ha</td>
     <td>${parseFloat(r.totalKg).toLocaleString('es-CO')} kg</td>
@@ -2999,7 +2996,7 @@ function renderVisorExtras(rec){
   var sec='font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:18px 0 8px;padding-bottom:4px;border-bottom:2px solid var(--accent-light)';
   var v=rec.verificacion_deforestacion||'sin_verificar', ref=escH(rec.ref_code);
   var h='';
-  if(rec.exportacion_id&&expMap[rec.exportacion_id]) h+='<div style="background:var(--accent-light);padding:8px 14px;border-radius:6px;margin-top:14px;font-size:13px">📦 Exportación <strong style="font-family:\'DM Mono\',monospace">'+escH(expMap[rec.exportacion_id].codigo)+'</strong></div>';
+  (expPorRegistro[rec.id]||[]).forEach(function(x){h+='<div style="background:var(--accent-light);padding:8px 14px;border-radius:6px;margin-top:10px;font-size:13px">📦 Exportación <strong style="font-family:\'DM Mono\',monospace">'+escH(x.codigo)+'</strong> · lote ICO '+escH(x.marca_ico)+' · '+(parseFloat(x.kg)||0).toLocaleString('es-CO')+' kg</div>';});
   if(rec.status==='rejected') h+='<div style="background:#fde8e8;border-left:4px solid #c04f1a;padding:10px 14px;border-radius:6px;margin-top:14px;font-size:13px"><strong>Registro rechazado.</strong> '+escH(rec.motivo_rechazo||'Sin motivo indicado')+'</div>';
   if(v==='alerta') h+='<div style="background:#a32d2d;color:#fff;padding:12px 14px;border-radius:6px;margin-top:14px;font-size:13px"><strong>🚨 ALERTA DE INCUMPLIMIENTO EUDR:</strong> se reportó deforestación posterior al 31/12/2020. '+escH(rec.verificacion_nota||'')+'</div>';
   h+='<div style="'+sec+'">Documento firmado</div>';
@@ -3120,8 +3117,8 @@ function aplicarVistaDashboard(){
 }
 // ══ EXPORTACIONES ══
 // Código de Exportación: OV-CSU-2612-0042-7 (se genera en la BD con crear_exportacion)
-var expAll=[], expRegs=[], expEmpresas=[], expMap={}, expQuery='', expSel=null, expEditando=null;
-var EXP_CAMPOS=['importador_nombre','importador_pais','importador_eori','importador_contacto','pais_despacho_ue','contrato','lote','marca_ico','puerto_embarque','fecha_embarque','codigo_hs','descripcion','notas'];
+var expAll=[], expRegs=[], expLotes=[], expEmpresas=[], expMap={}, expPorRegistro={}, expQuery='', expSel=null, expEditando=null;
+var EXP_CAMPOS=['importador_nombre','importador_pais','importador_eori','importador_contacto','pais_despacho_ue','contrato','puerto_embarque','fecha_embarque','codigo_hs','descripcion','notas'];
 var EXP_ESTADOS={borrador:'📝 Borrador',en_evaluacion:'🔎 En evaluación',requiere_revision:'⚠️ Requiere revisión',aprobada:'✅ Aprobada',paquete_entregado:'📦 Paquete entregado',dds_presentada:'🇪🇺 DDS presentada',anulada:'⛔ Anulada'};
 var PAISES_UE=[['AT','Austria'],['BE','Bélgica'],['BG','Bulgaria'],['CY','Chipre'],['CZ','Chequia'],['DE','Alemania'],['DK','Dinamarca'],['EE','Estonia'],['ES','España'],['FI','Finlandia'],['FR','Francia'],['GR','Grecia'],['HR','Croacia'],['HU','Hungría'],['IE','Irlanda'],['IT','Italia'],['LT','Lituania'],['LU','Luxemburgo'],['LV','Letonia'],['MT','Malta'],['NL','Países Bajos'],['PL','Polonia'],['PT','Portugal'],['RO','Rumanía'],['SE','Suecia'],['SI','Eslovenia'],['SK','Eslovaquia']];
 
@@ -3139,8 +3136,14 @@ function ovCodigoValido(c){
 
 async function cargarMapaExportaciones(){
   var db=getSupa(); if(!db||!currentUser||currentUser.role==='proveedor') return;
-  var r=await db.from('exportaciones').select('id,codigo,estado');
-  expMap={}; (r.data||[]).forEach(function(e){expMap[e.id]=e;});
+  var q=await Promise.all([db.from('exportaciones').select('id,codigo,estado'),db.from('exportacion_lotes').select('exportacion_id,registro_id,marca_ico,kg')]);
+  expMap={}; (q[0].data||[]).forEach(function(e){expMap[e.id]=e;});
+  indexarLotes(q[1].data||[]);
+}
+// registro_id -> [{codigo, marca_ico, kg}]
+function indexarLotes(lotes){
+  expPorRegistro={};
+  lotes.forEach(function(l){var e=expMap[l.exportacion_id];(expPorRegistro[l.registro_id]=expPorRegistro[l.registro_id]||[]).push({codigo:e?e.codigo:'—',marca_ico:l.marca_ico,kg:l.kg});});
 }
 
 async function renderExportaciones(){
@@ -3151,8 +3154,9 @@ async function renderExportaciones(){
   document.getElementById('exp-th-empresa').style.display=isSuper?'':'none';
   var q=await Promise.all([
     db.from('exportaciones').select('*').order('created_at',{ascending:false}),
-    db.from('eudr_registros').select('id,ref_code,proveedor,municipio,region,total_kg,area_total_ha,num_parcelas,status,org_id,exportacion_id,verificacion_deforestacion,archivo_nombre,fecha_trans').order('created_at',{ascending:false}),
-    db.from('empresas').select('*').order('nombre')
+    db.from('eudr_registros').select('id,ref_code,proveedor,municipio,region,total_kg,area_total_ha,num_parcelas,status,org_id,verificacion_deforestacion,archivo_nombre,fecha_trans').order('created_at',{ascending:false}),
+    db.from('empresas').select('*').order('nombre'),
+    db.from('exportacion_lotes').select('*').order('created_at')
   ]);
   if(q[0].error){
     av.innerHTML=/exportaciones|relation|schema cache/i.test(q[0].error.message)
@@ -3160,23 +3164,31 @@ async function renderExportaciones(){
       :'Error: '+escH(q[0].error.message);
     av.style.display='block'; expAll=[]; pintarListaExportaciones(); return;
   }
-  expAll=q[0].data||[]; expRegs=q[1].data||[]; expEmpresas=q[2].data||[];
+  expAll=q[0].data||[]; expRegs=q[1].data||[]; expEmpresas=q[2].data||[]; expLotes=q[3].data||[];
   expMap={}; expAll.forEach(function(e){expMap[e.id]=e;});
+  indexarLotes(expLotes);
   pintarListaExportaciones();
   if(expSel){ if(expMap[expSel]) verExportacion(expSel); else cerrarExportacion(); }
 }
 
 function expEmpresaNombre(id){var e=expEmpresas.find(function(x){return x.id===id;});return e?e.nombre:'—';}
+function expRegistro(id){return expRegs.find(function(r){return r.id===id;})||{};}
+function kgUsados(regId){return expLotes.filter(function(l){return l.registro_id===regId;}).reduce(function(s,l){return s+(parseFloat(l.kg)||0);},0);}
 function expTotales(id){
-  var rs=expRegs.filter(function(r){return r.exportacion_id===id;});
-  return {regs:rs,n:rs.length,kg:rs.reduce(function(s,r){return s+(parseFloat(r.total_kg)||0);},0),ha:rs.reduce(function(s,r){return s+(parseFloat(r.area_total_ha)||0);},0),parcelas:rs.reduce(function(s,r){return s+(parseInt(r.num_parcelas)||0);},0)};
+  var ls=expLotes.filter(function(l){return l.exportacion_id===id;});
+  var regIds=[]; ls.forEach(function(l){if(regIds.indexOf(l.registro_id)<0) regIds.push(l.registro_id);});
+  var rs=regIds.map(expRegistro);
+  return {lotes:ls,regs:rs,n:ls.length,nRegs:rs.length,kg:ls.reduce(function(s,l){return s+(parseFloat(l.kg)||0);},0),
+    sacos:ls.reduce(function(s,l){return s+(parseInt(l.sacos)||0);},0),
+    ha:rs.reduce(function(s,r){return s+(parseFloat(r.area_total_ha)||0);},0),parcelas:rs.reduce(function(s,r){return s+(parseInt(r.num_parcelas)||0);},0)};
 }
 
 function pintarListaExportaciones(){
   var tb=document.getElementById('exp-tbody'), isSuper=currentUser&&currentUser.role==='super';
   var q=(expQuery||'').toLowerCase();
   var list=expAll.filter(function(e){
-    return !q||[e.codigo,e.importador_nombre,e.lote,e.contrato,e.marca_ico,expEmpresaNombre(e.org_id)].some(function(v){return String(v||'').toLowerCase().includes(q);});
+    var marcas=expLotes.filter(function(l){return l.exportacion_id===e.id;}).map(function(l){return l.marca_ico;});
+    return !q||[e.codigo,e.importador_nombre,e.contrato,expEmpresaNombre(e.org_id)].concat(marcas).some(function(v){return String(v||'').toLowerCase().includes(q);});
   });
   if(!list.length){tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">'+(expAll.length?'Sin resultados.':'Aún no hay exportaciones. Cree la primera con «Nueva exportación».')+'</td></tr>';return;}
   tb.innerHTML=list.map(function(e){
@@ -3186,7 +3198,7 @@ function pintarListaExportaciones(){
       (isSuper?'<td>'+escH(expEmpresaNombre(e.org_id))+'</td>':'')+
       '<td>'+escH(e.importador_nombre||'—')+(e.importador_pais?' <span style="font-size:11px;color:var(--ink3)">'+escH(e.importador_pais)+'</span>':'')+'</td>'+
       '<td style="font-size:12px">'+escH(e.fecha_embarque||'—')+'</td>'+
-      '<td>'+t.n+'</td><td>'+t.kg.toLocaleString('es-CO')+'</td><td>'+t.ha.toFixed(2)+'</td>'+
+      '<td>'+t.n+' <span style="font-size:11px;color:var(--ink3)">· '+t.nRegs+' CDDM</span></td><td>'+t.kg.toLocaleString('es-CO')+'</td><td>'+t.ha.toFixed(2)+'</td>'+
       '<td style="font-size:12px;white-space:nowrap">'+(EXP_ESTADOS[e.estado]||escH(e.estado))+'</td>'+
       '<td><button class="btn-sm primary" onclick="verExportacion(\''+e.id+'\')">Abrir</button></td></tr>';
   }).join('');
@@ -3247,16 +3259,18 @@ function verExportacion(id){
   expSel=id;
   var t=expTotales(id), card=document.getElementById('exp-detalle');
   var cerrada=['paquete_entregado','dds_presentada','anulada'].indexOf(e.estado)>=0;
-  var libres=expRegs.filter(function(r){return !r.exportacion_id&&r.org_id===e.org_id&&r.status!=='rejected';});
+  var disponibles=expRegs.filter(function(r){return r.org_id===e.org_id&&r.status!=='rejected'&&(r.total_kg==null||kgUsados(r.id)<parseFloat(r.total_kg));});
   var verif=function(r){return r.verificacion_deforestacion==='alerta'?'<span style="color:#a32d2d;font-weight:700">🚨 Alerta</span>':r.verificacion_deforestacion==='sin_alerta'?'<span style="color:var(--accent)">🌳 Sin alerta</span>':'<span style="color:var(--ink3)">Sin verificar</span>';};
-  var st=function(r){return r.status==='ok'?'✅ Aprobado':r.status==='review'?'⚠️ Revisión':'⏳ Pendiente';};
-  var fila=function(r,accion){
-    return '<tr><td style="font-family:\'DM Mono\',monospace;font-size:11px;color:var(--accent)">'+escH(r.ref_code)+'</td><td><strong>'+escH(r.proveedor)+'</strong><div style="font-size:11px;color:var(--ink3)">'+escH(r.municipio||'')+(r.region?', '+escH(r.region):'')+'</div></td>'+
-      '<td>'+(parseFloat(r.total_kg)||0).toLocaleString('es-CO')+' kg</td><td>'+(parseFloat(r.area_total_ha)||0).toFixed(2)+' ha · '+(r.num_parcelas||0)+' parc.</td>'+
-      '<td style="font-size:12px">'+st(r)+'<div style="font-size:11px">'+verif(r)+'</div>'+(r.archivo_nombre?'<div style="font-size:11px;color:var(--accent)">📎 Firmado</div>':'')+'</td><td>'+accion+'</td></tr>';
-  };
-  var asign=t.regs.length?t.regs.map(function(r){return fila(r,cerrada?'':'<button class="btn-sm" onclick="asignarRegistro(\''+escH(r.ref_code)+'\',null)">Quitar</button>');}).join('')
-    :'<tr><td colspan="6" style="text-align:center;padding:16px;color:var(--ink3);font-style:italic">Sin registros asignados.</td></tr>';
+  var st=function(r){return r.status==='ok'||r.status==='approved'?'✅ Aprobado':r.status==='review'?'⚠️ Revisión':'⏳ Pendiente';};
+  var filas=t.lotes.length?t.lotes.map(function(l){
+    var r=expRegistro(l.registro_id);
+    return '<tr><td style="font-family:\'DM Mono\',monospace;font-size:12px;font-weight:600">'+escH(l.marca_ico)+'</td>'+
+      '<td style="font-family:\'DM Mono\',monospace;font-size:11px;color:var(--accent)">'+escH(r.ref_code||'—')+'</td>'+
+      '<td><strong>'+escH(r.proveedor||'—')+'</strong><div style="font-size:11px;color:var(--ink3)">'+escH(r.municipio||'')+(r.region?', '+escH(r.region):'')+' · '+(parseFloat(r.area_total_ha)||0).toFixed(2)+' ha</div></td>'+
+      '<td>'+(parseFloat(l.kg)||0).toLocaleString('es-CO')+' kg'+(l.sacos?'<div style="font-size:11px;color:var(--ink3)">'+l.sacos+' sacos</div>':'')+'</td>'+
+      '<td style="font-size:12px">'+st(r)+'<div style="font-size:11px">'+verif(r)+'</div>'+(r.archivo_nombre?'<div style="font-size:11px;color:var(--accent)">📎 Firmado</div>':'')+'</td>'+
+      '<td>'+(cerrada?'':'<button class="btn-sm" onclick="quitarLote(\''+l.id+'\',\''+escH(l.marca_ico)+'\')">Quitar</button>')+'</td></tr>';
+  }).join(''):'<tr><td colspan="6" style="text-align:center;padding:16px;color:var(--ink3);font-style:italic">Sin lotes ICO. Agregue el primero abajo.</td></tr>';
   var alertas=t.regs.filter(function(r){return r.verificacion_deforestacion==='alerta';}).length;
   var sinVerif=t.regs.filter(function(r){return r.verificacion_deforestacion!=='alerta'&&r.verificacion_deforestacion!=='sin_alerta';}).length;
   var dato=function(l,v){return '<div><div style="font-size:11px;color:var(--ink3)">'+l+'</div><div style="font-size:13px;font-weight:500">'+escH(v||'—')+'</div></div>';};
@@ -3273,35 +3287,64 @@ function verExportacion(id){
     '</select><button class="btn-sm primary" onclick="cambiarEstadoExportacion()">Guardar estado</button>'+
     (e.estado==='dds_presentada'||e.dds_referencia?'<input id="exp-dds" type="text" placeholder="Nº de referencia DDS (TRACES)" value="'+escH(e.dds_referencia||'')+'" style="font-size:13px;padding:6px;width:auto;min-width:220px">':'')+'</div>';
   h+='<div class="dash-grid" style="margin-bottom:14px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">'+
-    '<div class="stat-card"><div class="stat-card-icon">📋</div><div class="stat-card-val">'+t.n+'</div><div class="stat-card-label">Registros CDDM</div></div>'+
-    '<div class="stat-card"><div class="stat-card-icon">⚖️</div><div class="stat-card-val">'+t.kg.toLocaleString('es-CO')+'</div><div class="stat-card-label">Kg netos</div></div>'+
+    '<div class="stat-card"><div class="stat-card-icon">🏷️</div><div class="stat-card-val">'+t.n+'</div><div class="stat-card-label">Lotes ICO · '+t.nRegs+' registros CDDM</div></div>'+
+    '<div class="stat-card"><div class="stat-card-icon">⚖️</div><div class="stat-card-val">'+t.kg.toLocaleString('es-CO')+'</div><div class="stat-card-label">Kg netos'+(t.sacos?' · '+t.sacos+' sacos':'')+'</div></div>'+
     '<div class="stat-card"><div class="stat-card-icon">🌍</div><div class="stat-card-val">'+t.ha.toFixed(2)+'</div><div class="stat-card-label">Hectáreas · '+t.parcelas+' parcelas</div></div>'+
     '<div class="stat-card"><div class="stat-card-icon">'+(alertas?'🚨':sinVerif?'🔎':'🌳')+'</div><div class="stat-card-val">'+(alertas?alertas:sinVerif)+'</div><div class="stat-card-label">'+(alertas?'Con alerta de deforestación':'Sin verificar')+'</div></div></div>';
   h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:16px">'+
     dato('Importador',e.importador_nombre)+dato('País importador',e.importador_pais)+dato('EORI',e.importador_eori)+dato('Despacho UE',e.pais_despacho_ue)+
-    dato('Contrato',e.contrato)+dato('Lote',e.lote)+dato('Marca ICO',e.marca_ico)+dato('Puerto',e.puerto_embarque)+dato('Embarque',e.fecha_embarque)+dato('Código HS',e.codigo_hs)+'</div>'+
+    dato('Contrato',e.contrato)+dato('Puerto',e.puerto_embarque)+dato('Embarque',e.fecha_embarque)+dato('Código HS',e.codigo_hs)+'</div>'+
     (e.descripcion?'<div style="font-size:13px;margin-bottom:16px"><span style="color:var(--ink3);font-size:11px">Descripción</span><br>'+escH(e.descripcion)+'</div>':'');
-  var tabla=function(filas){return '<div style="overflow-x:auto"><table class="records"><thead><tr><th>Código</th><th>Proveedor</th><th>Kg</th><th>Área</th><th>Estado</th><th></th></tr></thead><tbody>'+filas+'</tbody></table></div>';};
-  h+='<h3 style="font-size:14px;margin:6px 0 8px">Registros de esta exportación</h3>'+tabla(asign);
+  h+='<h3 style="font-size:14px;margin:6px 0 8px">Lotes ICO de esta exportación</h3><div style="overflow-x:auto"><table class="records"><thead><tr><th>Marca ICO</th><th>Registro CDDM</th><th>Proveedor</th><th>Kg</th><th>Estado</th><th></th></tr></thead><tbody>'+filas+'</tbody></table></div>';
   if(!cerrada){
-    h+='<h3 style="font-size:14px;margin:18px 0 8px">Agregar registros de '+escH(expEmpresaNombre(e.org_id))+'</h3>';
-    h+=libres.length?tabla(libres.map(function(r){return fila(r,'<button class="btn-sm primary" onclick="asignarRegistro(\''+escH(r.ref_code)+'\',\''+e.id+'\')">＋ Agregar</button>');}).join(''))
-      :'<div style="font-size:13px;color:var(--ink3)">No hay registros libres de esta empresa. Los registros rechazados o que ya están en otra exportación no aparecen aquí.</div>';
+    h+='<h3 style="font-size:14px;margin:18px 0 8px">Agregar lote ICO</h3>';
+    if(disponibles.length){
+      h+='<div class="form-grid" style="grid-template-columns:2fr 1.2fr 1fr .8fr auto;align-items:end;gap:10px">'+
+        '<div class="field"><label>Registro CDDM</label><select id="lote-reg" onchange="sugerirKgLote()">'+disponibles.map(function(r){
+          var libre=r.total_kg==null?null:parseFloat(r.total_kg)-kgUsados(r.id);
+          return '<option value="'+escH(r.ref_code)+'" data-libre="'+(libre==null?'':libre)+'">'+escH(r.ref_code)+' · '+escH(r.proveedor)+(libre==null?'':' · quedan '+libre.toLocaleString('es-CO')+' kg')+(r.verificacion_deforestacion==='alerta'?' · 🚨':'')+'</option>';}).join('')+'</select></div>'+
+        '<div class="field"><label>Marca ICO</label><input id="lote-marca" type="text" placeholder="3-0042-0123"></div>'+
+        '<div class="field"><label>Kg netos</label><input id="lote-kg" type="number" min="0" step="0.01"></div>'+
+        '<div class="field"><label>Sacos</label><input id="lote-sacos" type="number" min="1" step="1"></div>'+
+        '<button class="btn btn-primary" onclick="agregarLote()">＋ Agregar</button></div>'+
+        '<div style="font-size:11px;color:var(--ink3);margin-top:6px">Un registro CDDM puede repartirse en varios lotes y exportaciones; la suma de sus lotes no puede superar sus kg.</div>';
+    } else {
+      h+='<div style="font-size:13px;color:var(--ink3)">No quedan registros con kg disponibles en esta empresa. Los registros rechazados no aparecen.</div>';
+    }
   } else {
-    h+='<div style="font-size:12px;color:var(--ink3);margin-top:10px">Esta exportación está '+(EXP_ESTADOS[e.estado]||e.estado)+': ya no admite cambios en sus registros.</div>';
+    h+='<div style="font-size:12px;color:var(--ink3);margin-top:10px">Esta exportación está '+(EXP_ESTADOS[e.estado]||e.estado)+': ya no admite cambios en sus lotes.</div>';
   }
   h+='</div>';
   card.innerHTML=h; card.classList.add('visible');
+  sugerirKgLote();
   pintarListaExportaciones();
   card.scrollIntoView({behavior:'smooth',block:'start'});
 }
 
-async function asignarRegistro(ref,expId){
+function sugerirKgLote(){
+  var sel=document.getElementById('lote-reg'), kg=document.getElementById('lote-kg');
+  if(!sel||!kg) return;
+  var o=sel.options[sel.selectedIndex]; kg.value=o&&o.dataset.libre?o.dataset.libre:'';
+}
+
+async function agregarLote(){
+  var ref=document.getElementById('lote-reg').value, marca=document.getElementById('lote-marca').value.trim();
+  var kg=parseFloat(document.getElementById('lote-kg').value), sacos=parseInt(document.getElementById('lote-sacos').value)||null;
+  if(!marca){showToast('Indique la marca ICO del lote','error');return;}
+  if(!(kg>0)){showToast('Indique los kg del lote','error');return;}
   var reg=expRegs.find(function(r){return r.ref_code===ref;});
-  if(expId&&reg&&reg.verificacion_deforestacion==='alerta'&&!confirm('El registro '+ref+' tiene una alerta de deforestación. ¿Agregarlo de todos modos?')) return;
-  var r=await getSupa().rpc('asignar_registro_exportacion',{p_ref_code:ref,p_exportacion:expId});
+  if(reg&&reg.verificacion_deforestacion==='alerta'&&!confirm('El registro '+ref+' tiene una alerta de deforestación. ¿Agregar el lote de todos modos?')) return;
+  var r=await getSupa().rpc('agregar_lote_ico',{p_exportacion:expSel,p_ref_code:ref,p_marca_ico:marca,p_kg:kg,p_sacos:sacos});
   if(r.error){showToast('Error: '+r.error.message,'error');return;}
-  showToast(expId?'Registro '+ref+' agregado':'Registro '+ref+' quitado');
+  showToast('Lote '+marca.toUpperCase()+' agregado');
+  await renderExportaciones();
+}
+
+async function quitarLote(id,marca){
+  if(!confirm('¿Quitar el lote '+marca+' de esta exportación?')) return;
+  var r=await getSupa().rpc('quitar_lote_ico',{p_lote:id});
+  if(r.error){showToast('Error: '+r.error.message,'error');return;}
+  showToast('Lote '+marca+' quitado');
   await renderExportaciones();
 }
 
