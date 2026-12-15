@@ -8,11 +8,8 @@
 --   0042 consecutivo por empresa y año
 --   7    dígito de control (Luhn, módulo 10)
 --
--- Supuestos a confirmar con el esquema real antes de aplicar:
---   * empresas.id es uuid.
---   * eudr_usuarios.id = auth.uid(), con columnas rol ('super'|'admin'|'proveedor'),
---     org_id (uuid -> empresas.id) y activo.
---   * eudr_registros tiene org_id (uuid -> empresas.id).
+-- Verificado contra el esquema de producción (15/12/2026): empresas.id uuid,
+-- eudr_registros.org_id uuid -> empresas, permisos vía private.mi_rol()/private.mi_org().
 -- Todo el script corre en una transacción: si algo falla, no cambia nada.
 -- ════════════════════════════════════════════════════════════════════
 begin;
@@ -104,22 +101,19 @@ begin
   return (10 - suma % 10) % 10;
 end $$;
 
--- 6. Permisos de la persona que llama ----------------------------------
-create or replace function public.ov_es_super()
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from eudr_usuarios u where u.id = auth.uid() and u.rol = 'super' and coalesce(u.activo, true));
+-- 6. Permisos: reutiliza private.mi_rol() y private.mi_org(), igual que las políticas actuales
+create or replace function private.puede_gestionar_org(p_org uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select private.mi_rol() = 'super'
+      or (private.mi_rol() = 'admin' and p_org is not null and p_org = private.mi_org());
 $$;
-create or replace function public.ov_admin_de(p_org uuid)
-returns boolean language sql stable security definer set search_path = public as $$
-  select public.ov_es_super() or exists (
-    select 1 from eudr_usuarios u
-    where u.id = auth.uid() and u.rol = 'admin' and u.org_id = p_org and coalesce(u.activo, true));
-$$;
+revoke all on function private.puede_gestionar_org(uuid) from public, anon;
+grant execute on function private.puede_gestionar_org(uuid) to authenticated;
 
 -- 7. Crear exportación (genera el código) ------------------------------
 create or replace function public.crear_exportacion(p_org uuid, p_datos jsonb default '{}'::jsonb)
 returns public.exportaciones
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = '' as $$
 declare
   v_sigla text;
   v_anio  int := extract(year from (now() at time zone 'America/Bogota'))::int;
@@ -127,22 +121,22 @@ declare
   v_base  text;
   v_exp   public.exportaciones;
 begin
-  if not public.ov_admin_de(p_org) then
+  if not private.puede_gestionar_org(p_org) then
     raise exception 'No tiene permiso para crear exportaciones de esta empresa';
   end if;
-  select sigla into v_sigla from empresas where id = p_org;
+  select sigla into v_sigla from public.empresas where id = p_org;
   if v_sigla is null then
     raise exception 'La empresa no tiene sigla. Asígnela en Config antes de crear exportaciones';
   end if;
 
-  insert into exportacion_consecutivos as c (org_id, anio, ultimo) values (p_org, v_anio, 1)
+  insert into public.exportacion_consecutivos as c (org_id, anio, ultimo) values (p_org, v_anio, 1)
   on conflict (org_id, anio) do update set ultimo = c.ultimo + 1
   returning ultimo into v_n;
   if v_n > 9999 then raise exception 'Se agotó el consecutivo anual de la empresa'; end if;
 
-  v_base := 'OV-' || v_sigla || '-' || to_char(now() at time zone 'America/Bogota', 'YYMM') || '-' || lpad(v_n::text, 4, '0');
+  v_base := 'OV-' || v_sigla || '-' || to_char(pg_catalog.now() at time zone 'America/Bogota', 'YYMM') || '-' || lpad(v_n::text, 4, '0');
 
-  insert into exportaciones (codigo, org_id, importador_nombre, importador_pais, importador_eori,
+  insert into public.exportaciones (codigo, org_id, importador_nombre, importador_pais, importador_eori,
     importador_contacto, contrato, marca_ico, lote, puerto_embarque, fecha_embarque,
     pais_despacho_ue, codigo_hs, descripcion, notas)
   values (v_base || '-' || public.ov_digito_control(v_base), p_org,
@@ -159,29 +153,29 @@ end $$;
 -- 8. Asignar o quitar un registro CDDM ---------------------------------
 create or replace function public.asignar_registro_exportacion(p_ref_code text, p_exportacion uuid)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = '' as $$
 declare
-  v_reg  eudr_registros;
-  v_exp  exportaciones;
+  v_reg  public.eudr_registros;
+  v_exp  public.exportaciones;
 begin
-  select * into v_reg from eudr_registros where ref_code = p_ref_code;
+  select * into v_reg from public.eudr_registros where ref_code = p_ref_code;
   if not found then raise exception 'Registro % no encontrado', p_ref_code; end if;
-  if not public.ov_admin_de(v_reg.org_id) then raise exception 'Sin permiso sobre el registro %', p_ref_code; end if;
+  if not private.puede_gestionar_org(v_reg.org_id) then raise exception 'Sin permiso sobre el registro %', p_ref_code; end if;
 
   -- Quitar
   if p_exportacion is null then
     if v_reg.exportacion_id is not null then
-      select * into v_exp from exportaciones where id = v_reg.exportacion_id;
+      select * into v_exp from public.exportaciones where id = v_reg.exportacion_id;
       if v_exp.estado in ('paquete_entregado','dds_presentada') then
         raise exception 'La exportación % ya entregó su paquete: no se pueden quitar registros', v_exp.codigo;
       end if;
     end if;
-    update eudr_registros set exportacion_id = null where id = v_reg.id;
+    update public.eudr_registros set exportacion_id = null where id = v_reg.id;
     return;
   end if;
 
   -- Asignar
-  select * into v_exp from exportaciones where id = p_exportacion;
+  select * into v_exp from public.exportaciones where id = p_exportacion;
   if not found then raise exception 'Exportación no encontrada'; end if;
   if v_exp.org_id <> v_reg.org_id then raise exception 'El registro y la exportación son de empresas distintas'; end if;
   if v_exp.estado in ('paquete_entregado','dds_presentada','anulada') then
@@ -191,7 +185,7 @@ begin
   if v_reg.exportacion_id is not null and v_reg.exportacion_id <> p_exportacion then
     raise exception 'El registro % ya pertenece a otra exportación', p_ref_code;
   end if;
-  update eudr_registros set exportacion_id = p_exportacion where id = v_reg.id;
+  update public.eudr_registros set exportacion_id = p_exportacion where id = v_reg.id;
 end $$;
 
 -- 9. RLS de exportaciones ----------------------------------------------
@@ -199,15 +193,15 @@ alter table public.exportaciones enable row level security;
 
 drop policy if exists exportaciones_select on public.exportaciones;
 create policy exportaciones_select on public.exportaciones
-  for select to authenticated using (public.ov_admin_de(org_id));
+  for select to authenticated using (private.puede_gestionar_org(org_id));
 
 drop policy if exists exportaciones_update on public.exportaciones;
 create policy exportaciones_update on public.exportaciones
-  for update to authenticated using (public.ov_admin_de(org_id)) with check (public.ov_admin_de(org_id));
+  for update to authenticated using (private.puede_gestionar_org(org_id)) with check (private.puede_gestionar_org(org_id));
 
 drop policy if exists exportaciones_delete on public.exportaciones;
 create policy exportaciones_delete on public.exportaciones
-  for delete to authenticated using (public.ov_es_super() and estado = 'borrador');
+  for delete to authenticated using (private.mi_rol() = 'super' and estado = 'borrador');
 -- Sin política de insert: solo se crean con crear_exportacion().
 
 revoke all on function public.crear_exportacion(uuid, jsonb) from public, anon;
