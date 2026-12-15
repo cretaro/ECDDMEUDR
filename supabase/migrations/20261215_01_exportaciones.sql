@@ -246,4 +246,25 @@ grant execute on function public.agregar_lote_ico(uuid, text, text, numeric, int
 grant execute on function public.quitar_lote_ico(uuid) to authenticated;
 grant execute on function public.ov_digito_control(text) to authenticated, anon;
 
+-- 10. Corrección: eliminar_usuario recibía bigint, pero eudr_usuarios.id es uuid
+drop function if exists public.eliminar_usuario(bigint);
+create or replace function public.eliminar_usuario(p_id uuid)
+returns void
+language plpgsql security definer set search_path = '' as $$
+declare u public.eudr_usuarios;
+begin
+  select * into u from public.eudr_usuarios where id = p_id;
+  if not found then raise exception 'Usuario no existe'; end if;
+  if u.auth_id = auth.uid() then raise exception 'No puede eliminarse a sí mismo'; end if;
+  if private.mi_rol() = 'super'
+     or (private.mi_rol() = 'admin' and u.org_id = private.mi_org() and u.rol = 'proveedor') then
+    delete from public.eudr_usuarios where id = p_id;
+    delete from auth.users where id = u.auth_id;
+  else
+    raise exception 'Sin permiso';
+  end if;
+end $$;
+revoke all on function public.eliminar_usuario(uuid) from public, anon;
+grant execute on function public.eliminar_usuario(uuid) to authenticated;
+
 commit;
