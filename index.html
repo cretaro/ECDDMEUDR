@@ -3025,7 +3025,48 @@ function renderVisorExtras(rec){
   h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn-sm primary" onclick="exportarGeoJSON()">⬇ Exportar GeoJSON</button><a class="btn-sm" href="https://georoots.eu/mapper/" target="_blank" rel="noopener" style="text-decoration:none">Abrir GeoRoots Mapper ↗</a></div>';
   if(puede) h+='<select id="vx-estado" style="font-size:13px;padding:6px;margin-right:6px"><option value="sin_verificar"'+(v==='sin_verificar'?' selected':'')+'>Sin verificar</option><option value="sin_alerta"'+(v==='sin_alerta'?' selected':'')+'>Sin alerta de deforestación</option><option value="alerta"'+(v==='alerta'?' selected':'')+'>Alerta de deforestación</option></select><input id="vx-nota" type="text" placeholder="Nota de la verificación" value="'+escH(rec.verificacion_nota||'')+'" style="font-size:13px;padding:6px;width:260px;max-width:100%"> <button class="btn-sm primary" onclick="guardarVerificacion()">Guardar</button>';
   else h+='<div style="font-size:13px">Estado: <strong>'+(v==='alerta'?'Alerta de deforestación':v==='sin_alerta'?'Sin alerta':'Sin verificar')+'</strong></div>';
+  if(puede&&rec.id){
+    h+='<div style="'+sec+'">Consulta Whisp (riesgo automático)</div>';
+    h+='<div style="font-size:12px;color:var(--ink2);margin-bottom:8px">Evalúa solo las parcelas de este registro con Whisp (JRC 2020, GFW, RADD, TMF…) y el método OV-riesgo. El resultado queda guardado.</div>';
+    h+='<button class="btn-sm primary" id="vx-btn-whisp" onclick="consultarWhispRegistro()">🛰️ Consultar Whisp</button>';
+    h+='<div id="vx-whisp" style="margin-top:10px;font-size:13px;color:var(--ink3)">Buscando consultas anteriores…</div>';
+  }
   body.insertAdjacentHTML('beforeend',h);
+  if(puede&&rec.id) cargarWhispRegistro(rec);
+}
+
+// ══ Consulta Whisp individual (un registro CDDM) ══
+async function cargarWhispRegistro(rec){
+  var db=getSupa(), el=document.getElementById('vx-whisp'); if(!db||!el) return;
+  var r=await db.from('evaluaciones_riesgo').select('codigo,metodo_version,puntaje,nivel,fincas,created_at').eq('registro_id',rec.id).order('created_at',{ascending:false}).limit(1);
+  if(!document.getElementById('vx-whisp')||!window._visorRec||window._visorRec.id!==rec.id) return;
+  if(r.error){el.textContent=/registro_id/.test(r.error.message)?'Falta aplicar la migración 20261218_01_riesgo_por_registro.sql.':'No se pudo leer: '+r.error.message;return;}
+  pintarWhispRegistro(r.data&&r.data[0]);
+}
+function pintarWhispRegistro(ev){
+  var el=document.getElementById('vx-whisp'); if(!el) return;
+  if(!ev){el.textContent='Este registro aún no tiene consultas Whisp.';return;}
+  var filas=(ev.fincas||[]).map(function(f){var m=f.metricas||{};
+    return '<tr><td><strong>'+escH(f.finca||'—')+'</strong><div style="font-size:11px;color:var(--ink3)">'+(+f.area_ha||0).toFixed(2)+' ha · '+(f.geometria==='Polygon'?'polígono':'punto')+'</div></td>'+
+      '<td>'+badgeNivel(f.nivel,f.puntaje)+'</td><td>'+(m.B20!=null?m.B20+' %':'—')+'</td>'+
+      '<td>'+(m.P21_ha!=null?m.P21_ha+' ha<div style="font-size:11px;color:var(--ink3)">'+m.P21_pct+' %'+(m.P21_entorno_ha?' · entorno '+m.P21_entorno_ha+' ha':'')+'</div>':'—')+'</td>'+
+      '<td style="font-size:11px">'+escH((f.motivos||[]).join(' · ')||'Sin hallazgos')+'</td></tr>';}).join('');
+  el.style.color='';
+  el.innerHTML='<div style="margin-bottom:6px"><strong>'+escH(ev.codigo)+'</strong> '+badgeNivel(ev.nivel,ev.puntaje)+
+    ' <span style="font-size:12px;color:var(--ink3)">'+escH(ev.metodo_version||'')+' · '+new Date(ev.created_at).toLocaleString('es-CO')+'</span></div>'+
+    '<div style="overflow-x:auto"><table class="records"><thead><tr><th>Finca</th><th>Nivel</th><th>B20</th><th>P21</th><th>Motivos</th></tr></thead><tbody>'+filas+'</tbody></table></div>'+
+    '<div style="font-size:11px;color:var(--ink3);margin-top:6px">B20: bosque en 2020 (JRC). P21: pérdida o alerta posterior a 2020 dentro de la finca.</div>';
+}
+async function consultarWhispRegistro(){
+  var rec=window._visorRec, b=document.getElementById('vx-btn-whisp'), el=document.getElementById('vx-whisp');
+  if(!rec||!rec.id) return;
+  b.disabled=true; b.textContent='⏳ Consultando Whisp…'; el.style.color='var(--ink3)'; el.textContent='Puede tardar hasta 2 minutos.';
+  try{
+    var r=await invocarFuncion('evaluar-riesgo',{modo:'registro',registro_id:rec.id});
+    pintarWhispRegistro(Object.assign({},r.evaluacion,{fincas:r.fincas}));
+    showToast('Whisp '+r.evaluacion.codigo+': '+r.evaluacion.nivel+' ('+r.evaluacion.puntaje+'/100)');
+  }catch(e){ el.style.color='var(--warn)'; el.textContent='Error: '+(e.message||e); }
+  b.disabled=false; b.textContent='🛰️ Consultar Whisp';
 }
 
 async function subirDocumento(){
