@@ -505,7 +505,7 @@ Deno.serve(async (req) => {
       calibracion,
       respuesta_fuente: whisp.crudo,
       creado_por: perfil.id ?? null,
-    }).select("id, codigo, puntaje, nivel, created_at").single();
+    }).select("id, codigo, metodo_version, puntaje, nivel, created_at").single();
     if (ins.error) throw ins.error;
 
     return json({ evaluacion: ins.data, fincas, calibracion });
