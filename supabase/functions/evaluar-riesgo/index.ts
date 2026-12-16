@@ -5,8 +5,256 @@
 // Requiere el secreto WHISP_API_KEY. Usa SUPABASE_URL, SUPABASE_ANON_KEY y
 // SUPABASE_SERVICE_ROLE_KEY, que Supabase define solo.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { agregar, evaluarFinca, FUENTES, METODO_VERSION, metricas, PARAMETROS, type ResultadoFinca } from "../_shared/riesgo.ts";
-import { featureDeParcela, normalizar, paisISO, sha256Hex, type Parcela } from "../_shared/geo.ts";
+
+// ══ Método de riesgo (OV-riesgo) ══
+// Método de riesgo de Origen Verde ("OV-riesgo 1.0").
+// Convierte las columnas de Whisp (unitType = percent) en métricas por finca,
+// un puntaje de 0 a 100 y un nivel: despreciable, revisar o bloqueado.
+// Módulo puro: sin red ni base de datos, para poder probarlo y versionarlo.
+
+const METODO_VERSION = "OV-riesgo 1.0";
+
+const PARAMETROS = {
+  // Pesos del puntaje R (suman 100)
+  peso_perdida: 60, // P21: pérdida o alerta posterior al 31/12/2020
+  peso_bosque: 20, // B20: bosque en 2020 (JRC GFC 2020 = EUFO_2020)
+  peso_protegida: 15, // AP: área protegida (no disponible en Whisp: queda en 0 en la v1.0)
+  peso_desacuerdo: 5, // 1 - AC: desacuerdo entre mapas de bosque 2020
+  // Saturaciones
+  perdida_saturacion_ha: 0.5,
+  protegida_saturacion_pct: 10,
+  // Reglas de nivel
+  bloqueo_perdida_ha: 0.1,
+  bloqueo_perdida_pct: 10, // para fincas declaradas como punto, el área es la declarada
+  bloqueo_protegida_pct: 1,
+  revisar_desde: 20,
+  revisar_bosque_pct: 10,
+  revisar_acuerdo_min: 0.5,
+  umbral_presencia_pct: 10, // un mapa "dice sí" si cubre más de este % de la finca
+};
+
+// Fuentes de Whisp usadas (nombres de columna)
+const FUENTES = {
+  bosque_2020_ref: "EUFO_2020", // JRC Global Forest Cover 2020 V4 (referencia UE)
+  bosque_2020_otras: ["GLAD_Primary", "TMF_undist", "GFC_TC_2020", "Forest_FDaP", "ESA_TC_2020"],
+  perdida_prefijos: ["GFC_loss_year_", "TMF_def_", "TMF_deg_", "RADD_year_", "GLAD-L_year_", "GLAD-S2_year_", "MODIS_fire_"],
+  anio_corte: 2020,
+};
+
+type Nivel = "despreciable" | "revisar" | "bloqueado";
+
+interface Metricas {
+  B20: number; // % de la finca con bosque 2020 (EUFO)
+  P21_pct: number; // % de la finca con pérdida o alerta posterior a 2020
+  P21_ha: number; // ha con pérdida o alerta posterior a 2020
+  AP: number | null; // % en área protegida (null: sin fuente)
+  AC: number; // acuerdo entre mapas de bosque 2020 (0..1)
+  CG: "valida" | "invalida";
+  fuentes_perdida: Record<string, number>; // columna -> % (solo > 0)
+  whisp_risk_pcrop: string | null;
+  whisp_ind: Record<string, string | null>;
+  commodity_2020: boolean; // Ind_02 (cultivo en 2020, p. ej. café bajo sombra)
+}
+
+interface ResultadoFinca {
+  metricas: Metricas;
+  puntaje: number;
+  nivel: Nivel;
+  motivos: string[];
+}
+
+const num = (v: unknown): number => {
+  const n = typeof v === "number" ? v : parseFloat(String(v ?? ""));
+  return Number.isFinite(n) ? n : 0;
+};
+
+function metricas(props: Record<string, unknown>, areaHa: number, geometriaValida = true): Metricas {
+  const p = PARAMETROS;
+  const B20 = Math.min(100, num(props[FUENTES.bosque_2020_ref]));
+  // Pérdida posterior a 2020: por fuente se suma por años; se toma la fuente con mayor valor
+  const porFuente: Record<string, number> = {};
+  for (const [k, v] of Object.entries(props)) {
+    const pref = FUENTES.perdida_prefijos.find((x) => k.startsWith(x));
+    if (!pref) continue;
+    const anio = parseInt(k.slice(pref.length), 10);
+    if (!(anio > FUENTES.anio_corte)) continue;
+    const val = num(v);
+    if (val > 0) porFuente[pref.replace(/_$/, "")] = (porFuente[pref.replace(/_$/, "")] || 0) + val;
+    if (val > 0) (porFuente as Record<string, number>)["_det_" + k] = val;
+  }
+  const fuentes_perdida: Record<string, number> = {};
+  let P21_pct = 0;
+  for (const [k, v] of Object.entries(porFuente)) {
+    if (k.startsWith("_det_")) { fuentes_perdida[k.slice(5)] = Math.round(v * 100) / 100; continue; }
+    if (k === "MODIS_fire") continue; // el fuego solo se informa
+    P21_pct = Math.max(P21_pct, Math.min(100, v));
+  }
+  const P21_ha = (P21_pct / 100) * Math.max(0, areaHa);
+  // Acuerdo entre mapas de bosque 2020
+  const ref = B20 > p.umbral_presencia_pct;
+  const otras = FUENTES.bosque_2020_otras.filter((c) => c in props);
+  const coinciden = otras.filter((c) => (num(props[c]) > p.umbral_presencia_pct) === ref).length;
+  const AC = otras.length ? coinciden / otras.length : 1;
+  const ind = (k: string) => (props[k] == null ? null : String(props[k]));
+  return {
+    B20: Math.round(B20 * 100) / 100,
+    P21_pct: Math.round(P21_pct * 100) / 100,
+    P21_ha: Math.round(P21_ha * 10000) / 10000,
+    AP: null,
+    AC: Math.round(AC * 100) / 100,
+    CG: geometriaValida ? "valida" : "invalida",
+    fuentes_perdida,
+    whisp_risk_pcrop: ind("risk_pcrop"),
+    whisp_ind: {
+      Ind_01_treecover: ind("Ind_01_treecover"),
+      Ind_02_commodities: ind("Ind_02_commodities"),
+      Ind_03_disturbance_before_2020: ind("Ind_03_disturbance_before_2020"),
+      Ind_04_disturbance_after_2020: ind("Ind_04_disturbance_after_2020"),
+    },
+    commodity_2020: ind("Ind_02_commodities") === "yes",
+  };
+}
+
+function evaluarFinca(m: Metricas): ResultadoFinca {
+  const p = PARAMETROS;
+  const AP = m.AP ?? 0;
+  const R = Math.min(
+    100,
+    p.peso_perdida * Math.min(1, m.P21_ha / p.perdida_saturacion_ha) +
+      p.peso_bosque * (m.B20 / 100) +
+      p.peso_protegida * Math.min(1, AP / p.protegida_saturacion_pct) +
+      p.peso_desacuerdo * (1 - m.AC),
+  );
+  const puntaje = Math.round(R);
+  const motivos: string[] = [];
+  let nivel: Nivel = "despreciable";
+  if (m.CG === "invalida") motivos.push("geometría inválida");
+  if (m.P21_ha >= p.bloqueo_perdida_ha) motivos.push(`pérdida o alerta posterior a 2020: ${m.P21_ha.toFixed(2)} ha`);
+  else if (m.P21_pct >= p.bloqueo_perdida_pct) motivos.push(`pérdida o alerta posterior a 2020 en el ${m.P21_pct.toFixed(1)} % de la finca`);
+  if (AP >= p.bloqueo_protegida_pct) motivos.push(`${AP.toFixed(1)} % dentro de un área protegida`);
+  if (motivos.length) nivel = "bloqueado";
+  else {
+    if (puntaje >= p.revisar_desde) motivos.push(`puntaje ${puntaje} ≥ ${p.revisar_desde}`);
+    if (m.P21_pct > 0) motivos.push(`pérdida o alerta menor posterior a 2020 (${m.P21_pct.toFixed(1)} %)`);
+    if (m.B20 >= p.revisar_bosque_pct) motivos.push(`bosque en 2020 en el ${m.B20.toFixed(0)} % de la finca${m.commodity_2020 ? " (Whisp ve cultivo en 2020: posible café bajo sombra)" : ""}`);
+    if (m.AC < p.revisar_acuerdo_min) motivos.push(`los mapas de bosque 2020 no coinciden (acuerdo ${m.AC})`);
+    if (m.whisp_risk_pcrop === "high") motivos.push("Whisp marca riesgo alto para cultivos perennes");
+    if (motivos.length) nivel = "revisar";
+  }
+  return { metricas: m, puntaje, nivel, motivos };
+}
+
+const ORDEN: Record<Nivel, number> = { despreciable: 0, revisar: 1, bloqueado: 2 };
+
+// Nivel de la exportación: el peor de sus fincas. Puntaje: media ponderada por kg
+// (si no hay kg, por área).
+function agregar(fincas: { resultado: ResultadoFinca; peso: number }[]): { puntaje: number; nivel: Nivel } {
+  if (!fincas.length) return { puntaje: 0, nivel: "despreciable" };
+  let nivel: Nivel = "despreciable";
+  let suma = 0, pesos = 0;
+  for (const f of fincas) {
+    if (ORDEN[f.resultado.nivel] > ORDEN[nivel]) nivel = f.resultado.nivel;
+    const w = f.peso > 0 ? f.peso : 0;
+    suma += f.resultado.puntaje * w;
+    pesos += w;
+  }
+  const puntaje = pesos > 0 ? Math.round(suma / pesos) : Math.round(fincas.reduce((s, f) => s + f.resultado.puntaje, 0) / fincas.length);
+  return { puntaje, nivel };
+}
+
+// ══ Geometría y utilidades ══
+// Construye y valida la geometría de una parcela con las reglas de TRACES.
+// Misma lógica que validarParcela() en index.html.
+
+interface Parcela {
+  id: string;
+  registro_id: string;
+  nombre: string | null;
+  productor: string | null;
+  area_ha: number | string | null;
+  centroid_lat: number | string | null;
+  centroid_lng: number | string | null;
+  puntos: unknown;
+}
+
+const f6 = (n: unknown) => Math.round(parseFloat(String(n)) * 1e6) / 1e6;
+
+function puntosDe(p: Parcela): { lat: number; lng: number }[] {
+  let x: unknown = p.puntos;
+  if (typeof x === "string") { try { x = JSON.parse(x); } catch { x = []; } }
+  if (!Array.isArray(x)) return [];
+  return x
+    .map((q: any) => ({ lat: parseFloat(q?.lat), lng: parseFloat(q?.lng) }))
+    .filter((q) => Number.isFinite(q.lat) && Number.isFinite(q.lng));
+}
+
+function cruzan(a: number[], b: number[], c: number[], d: number[]) {
+  const o = (p: number[], q: number[], r: number[]) => {
+    const v = (q[1] - p[1]) * (r[0] - q[0]) - (q[0] - p[0]) * (r[1] - q[1]);
+    return v > 0 ? 1 : v < 0 ? -1 : 0;
+  };
+  const o1 = o(a, b, c), o2 = o(a, b, d), o3 = o(c, d, a), o4 = o(c, d, b);
+  return o1 !== o2 && o3 !== o4 && !!o1 && !!o2 && !!o3 && !!o4;
+}
+
+function featureDeParcela(p: Parcela, productor: string, pais: string | null) {
+  const area = parseFloat(String(p.area_ha ?? 0)) || 0;
+  const errores: string[] = [];
+  let ring = puntosDe(p).map((q) => [f6(q.lng), f6(q.lat)]);
+  ring = ring.filter((c, i) => i === 0 || c[0] !== ring[i - 1][0] || c[1] !== ring[i - 1][1]);
+  if (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop();
+  let geometry: { type: string; coordinates: unknown };
+  if (ring.length >= 3) {
+    outer: for (let i = 0; i < ring.length; i++) {
+      for (let j = i + 2; j < ring.length; j++) {
+        if (i === 0 && j === ring.length - 1) continue;
+        if (cruzan(ring[i], ring[(i + 1) % ring.length], ring[j], ring[(j + 1) % ring.length])) {
+          errores.push("el polígono se cruza a sí mismo");
+          break outer;
+        }
+      }
+    }
+    geometry = { type: "Polygon", coordinates: [[...ring, ring[0].slice()]] };
+  } else {
+    const c = ring.length === 1 ? ring[0] : [f6(p.centroid_lng), f6(p.centroid_lat)];
+    if (!Number.isFinite(c[0]) || !Number.isFinite(c[1]) || (c[0] === 0 && c[1] === 0)) errores.push("sin coordenadas");
+    if (area > 4) errores.push(`tiene ${area.toFixed(2)} ha: TRACES exige polígono para más de 4 ha`);
+    geometry = { type: "Point", coordinates: c };
+  }
+  return {
+    feature: {
+      type: "Feature",
+      properties: {
+        plotId: p.id,
+        ProducerName: productor || "",
+        ProducerCountry: pais || "",
+        ProductionPlace: p.nombre || "",
+        Area: Math.round(area * 1e4) / 1e4,
+      },
+      geometry,
+    },
+    errores,
+    area,
+  };
+}
+
+const PAISES: Record<string, string> = { colombia: "CO", brasil: "BR", brazil: "BR", "perú": "PE", peru: "PE", ecuador: "EC", bolivia: "BO", guatemala: "GT", honduras: "HN", "méxico": "MX", mexico: "MX" };
+function paisISO(p: unknown): string | null {
+  const s = String(p ?? "").trim();
+  if (/^[A-Z]{2}$/.test(s)) return s;
+  return PAISES[s.toLowerCase()] ?? null;
+}
+
+async function sha256Hex(texto: string): Promise<string> {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
+  return Array.from(new Uint8Array(h)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function normalizar(s: unknown): string {
+  return String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+// ══ Función ══
 
 const WHISP_URL = "https://whisp.openforis.org";
 const CORS = {
