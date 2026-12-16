@@ -7,12 +7,12 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // ══ Método de riesgo (OV-riesgo) ══
-// Método de riesgo de Origen Verde ("OV-riesgo 1.2", calibrado con 53 fincas revisadas en GeoRoots).
+// Método de riesgo de Origen Verde ("OV-riesgo 1.3", calibrado con 53 fincas revisadas en GeoRoots).
 // Convierte las columnas de Whisp (unitType = percent) en métricas por finca,
 // un puntaje de 0 a 100 y un nivel: despreciable, revisar o bloqueado.
 // Módulo puro: sin red ni base de datos, para poder probarlo y versionarlo.
 
-const METODO_VERSION = "OV-riesgo 1.2";
+const METODO_VERSION = "OV-riesgo 1.3";
 
 const PARAMETROS = {
   // Pesos del puntaje R (suman 100)
@@ -28,14 +28,17 @@ const PARAMETROS = {
   bloqueo_perdida_pct: 10, // para fincas declaradas como punto, el área es la declarada
   // 1.1: la pérdida solo bloquea si JRC ve bosque en 2020 (B20) o si se perdió la mayor parte de la finca;
   // pérdida de cobertura arbórea sin bosque 2020 (p. ej. poda de sombra en café) pasa a revisar.
-  bloqueo_perdida_sin_bosque_pct: 50,
+  // 1.3: con los puntos analizados como círculo, las alertas de GeoRoots tienen 1,5–37 % de pérdida y las
+  // fincas sin alerta como máximo 7,2 %: se bloquea desde 15 %.
+  bloqueo_perdida_sin_bosque_pct: 15,
   bloqueo_protegida_pct: 1,
   revisar_desde: 20,
   revisar_bosque_pct: 10,
   // 1.2: una finca declarada como punto se analiza como un círculo de su área declarada (Whisp mira
   // solo un píxel en un punto) y cada finca se analiza también en su entorno inmediato.
   entorno_m: 100, // margen alrededor de la finca
-  entorno_revisar_ha: 0.05, // pérdida posterior a 2020 en el entorno que manda a revisar
+  // 1.3: la pérdida en el entorno solo se informa (no cambia el nivel): en la calibración no detectó ninguna
+  // alerta adicional y mandaba a revisar 20 fincas sin alerta.
   area_minima_punto_ha: 0.1,
   umbral_presencia_pct: 10, // un mapa "dice sí" si cubre más de este % de la finca
 };
@@ -163,7 +166,6 @@ function evaluarFinca(m: Metricas): ResultadoFinca {
     if (puntaje >= p.revisar_desde) motivos.push(`puntaje ${puntaje} ≥ ${p.revisar_desde}`);
     if (m.P21_pct > 0) motivos.push(`pérdida de cobertura arbórea posterior a 2020 en el ${m.P21_pct.toFixed(1)} % (${m.P21_ha.toFixed(2)} ha)${bosque2020 ? "" : " sin bosque JRC en 2020: verificar si es poda de sombra o renovación"}`);
     if (m.B20 >= p.revisar_bosque_pct) motivos.push(`bosque en 2020 en el ${m.B20.toFixed(0)} % de la finca${m.commodity_2020 ? " (Whisp ve cultivo en 2020: posible café bajo sombra)" : ""}`);
-    if (m.P21_pct === 0 && (m.P21_entorno_ha ?? 0) >= p.entorno_revisar_ha) motivos.push(`pérdida posterior a 2020 a menos de ${p.entorno_m} m de la finca (${(m.P21_entorno_ha ?? 0).toFixed(2)} ha): verificar que el polígono o el punto estén bien ubicados`);
     if (m.whisp_risk_pcrop === "high") motivos.push("Whisp marca riesgo alto para cultivos perennes");
     if (motivos.length) nivel = "revisar";
   }
