@@ -1982,6 +1982,7 @@ function closeManualPolygon() {
   const area = calcArea(manualPoints);
   const centroid = calcCentroid(manualPoints);
   const name = manualParcelName || ('Parcela ' + (parcels.length + 1));
+  if (!confirmarAreaParcela(name, area)) return;
   parcels.push({ name, points: [...manualPoints], area, color, centroid });
   // Center map on new parcel and switch to map view to show it
   mapState.centerLat = centroid.lat;
@@ -2026,10 +2027,18 @@ function undoLastPoint(){if(!drawingMode||!currentPoints.length)return;currentPo
 function closeCurrentPolygon(){
   if(currentPoints.length<3){alert('Mínimo 3 puntos.');return;}
   const name=document.getElementById('f_parcel_name').value.trim()||`Parcela ${parcels.length+1}`,color=getParcelColor(parcels.length),area=calcArea(currentPoints),centroid=calcCentroid(currentPoints);
+  if(!confirmarAreaParcela(name,area)) return;
   parcels.push({name,points:[...currentPoints],area,color,centroid});drawingMode=false;currentPoints=[];
   document.getElementById('drawing-hint').classList.remove('visible');document.getElementById('btn-cancel-drawing').style.display='none';
   document.getElementById('btn-close-polygon').disabled=true;document.getElementById('btn-undo-point').disabled=true;document.getElementById('btn-new-polygon').classList.add('active');
   mapState.centerLat=centroid.lat;mapState.centerLng=centroid.lng;renderMap();renderParcels();
+}
+// Una parcela de café rara vez pasa de 50 ha: un área mayor suele ser un punto mal digitado
+// o puntos de varias fincas unidos en un solo polígono.
+const AREA_MAX_PARCELA_HA=50;
+function confirmarAreaParcela(nombre,area){
+  if(!(area>AREA_MAX_PARCELA_HA)) return true;
+  return confirm('La parcela "'+nombre+'" mide '+area.toLocaleString('es-CO',{maximumFractionDigits:2})+' ha, mucho más de lo normal para una finca de café.\n\nRevise que todos los puntos sean de la misma finca y que las coordenadas estén bien escritas.\n\n¿Es correcta esta área?');
 }
 function calcArea(pts){const R=6371000,tr=d=>d*Math.PI/180;let a=0,n=pts.length;for(let i=0;i<n;i++){const j=(i+1)%n,ml=(pts[i].lat+pts[j].lat)/2,xi=tr(pts[i].lng)*Math.cos(tr(ml)),xj=tr(pts[j].lng)*Math.cos(tr(ml));a+=xi*tr(pts[j].lat)-xj*tr(pts[i].lat);}return Math.abs(a/2)*R*R/10000;}
 function calcCentroid(pts){return{lat:pts.reduce((s,p)=>s+p.lat,0)/pts.length,lng:pts.reduce((s,p)=>s+p.lng,0)/pts.length};}
@@ -2134,6 +2143,7 @@ function updateSubmitBtn(){
 // ══ SUBMIT ══
 async function submitForm(){
   if(!document.getElementById('check1').checked||!document.getElementById('check2').checked){alert('Acepte ambas declaraciones.');return;}
+  for(const p of parcels){ if(!confirmarAreaParcela(p.name,+p.area||0)) return; }
   const ins=document.querySelectorAll('.qty-input');let totalKg=0;ins.forEach(i=>{const v=parseFloat(i.value);if(!isNaN(v))totalKg+=v;});
   const data={
     proveedor:document.getElementById('f_nombre').value,nit:document.getElementById('f_nit').value,
