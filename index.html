@@ -3706,7 +3706,7 @@ function pintarEvaluacion(expId){
         :(f.nivel==='revisar'&&calc?'<button class="btn-sm primary" onclick="revisarFinca(\''+ev.id+'\',\''+f.parcela_id+'\',\'aceptar\')">Aceptar</button>':f.nivel==='bloqueado'?'<span style="font-size:11px;color:#a32d2d">Corrija o quite el lote</span>':'—');
       return '<tr><td><strong>'+escH(f.finca||'—')+'</strong><div style="font-size:11px;color:var(--ink3)">'+escH(f.productor||'')+' · '+(+f.area_ha||0).toFixed(2)+' ha · '+escH(f.geometria==='Polygon'?'polígono':'punto')+'</div></td>'+
         '<td style="font-family:\'DM Mono\',monospace;font-size:11px">'+escH(f.ref_code||'')+'</td><td>'+badgeNivel(f.nivel,f.puntaje)+'</td>'+
-        '<td>'+(m.B20!=null?m.B20+' %':'—')+'</td><td>'+(m.P21_ha!=null?m.P21_ha+' ha<div style="font-size:11px;color:var(--ink3)">'+m.P21_pct+' %</div>':'—')+'</td>'+
+        '<td>'+(m.B20!=null?m.B20+' %':'—')+'</td><td>'+(m.P21_ha!=null?m.P21_ha+' ha<div style="font-size:11px;color:var(--ink3)">'+m.P21_pct+' %'+(m.P21_entorno_ha?' · entorno '+m.P21_entorno_ha+' ha':'')+'</div>':'—')+'</td>'+
         '<td style="font-size:11px;max-width:260px">'+escH((f.motivos||[]).join(' · ')||'Sin hallazgos')+'</td><td style="font-size:12px">'+rev+'</td></tr>';
     }).join('')+'</tbody></table></div>';
   if(calc) h+='<div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn btn-primary" onclick="aprobarEvaluacion(\''+ev.id+'\')"'+(cuenta.bloqueado||pend?' disabled':'')+'>✔ Aprobar evaluación</button>'+
@@ -3739,9 +3739,9 @@ async function aprobarEvaluacion(evId){
 }
 
 function csvEvaluacion(ev){
-  var f=[['finca','registro_cddm','productor','area_ha','geometria','nivel','puntaje','B20_pct','P21_pct','P21_ha','AC','whisp_risk_pcrop','motivos','revision','justificacion']];
+  var f=[['finca','registro_cddm','productor','area_ha','geometria','nivel','puntaje','B20_pct','P21_pct','P21_ha','P21_entorno_ha','AC','whisp_risk_pcrop','motivos','revision','justificacion']];
   (ev.fincas||[]).forEach(function(x){var m=x.metricas||{},d=(ev.decisiones||{})[x.parcela_id]||{};
-    f.push([x.finca,x.ref_code,x.productor,x.area_ha,x.geometria,x.nivel,x.puntaje,m.B20,m.P21_pct,m.P21_ha,m.AC,m.whisp_risk_pcrop,(x.motivos||[]).join(' | '),d.decision||'',d.justificacion||'']);});
+    f.push([x.finca,x.ref_code,x.productor,x.area_ha,x.geometria,x.nivel,x.puntaje,m.B20,m.P21_pct,m.P21_ha,m.P21_entorno_ha==null?'':m.P21_entorno_ha,m.AC,m.whisp_risk_pcrop,(x.motivos||[]).join(' | '),d.decision||'',d.justificacion||'']);});
   return aCSV(f);
 }
 
@@ -3794,7 +3794,7 @@ async function correrCalibracion(){
       '<button class="btn-sm primary" onclick="descargarCalibracion()">⬇ Descargar CSV</button>'+
       '<div style="overflow-x:auto;margin-top:10px"><table class="records"><thead><tr><th>Registro</th><th>Finca</th><th>GeoRoots</th><th>OV-riesgo</th><th>B20</th><th>P21</th><th>Whisp</th><th>Motivos</th></tr></thead><tbody>'+
       c.filas.map(function(f){var ok=(f.georoots==='alerta')===(f.nivel==='bloqueado');
-        return '<tr'+(ok?'':' style="background:#fff4e0"')+'><td style="font-family:\'DM Mono\',monospace;font-size:11px">'+escH(f.ref_code)+'</td><td>'+escH(f.finca)+'</td><td>'+(f.georoots==='alerta'?'🚨 alerta':'🌳 sin alerta')+'</td><td>'+badgeNivel(f.nivel,f.puntaje)+'</td><td>'+f.B20+' %</td><td>'+f.P21_ha+' ha ('+f.P21_pct+' %)</td><td>'+escH(f.whisp_risk_pcrop||'—')+'</td><td style="font-size:11px">'+escH((f.motivos||[]).join(' · '))+'</td></tr>';}).join('')+
+        return '<tr'+(ok?'':' style="background:#fff4e0"')+'><td style="font-family:\'DM Mono\',monospace;font-size:11px">'+escH(f.ref_code)+'</td><td>'+escH(f.finca)+'</td><td>'+(f.georoots==='alerta'?'🚨 alerta':'🌳 sin alerta')+'</td><td>'+badgeNivel(f.nivel,f.puntaje)+'</td><td>'+f.B20+' %</td><td>'+f.P21_ha+' ha ('+f.P21_pct+' %)'+(f.P21_entorno_ha?'<div style="font-size:11px;color:var(--ink3)">entorno '+f.P21_entorno_ha+' ha</div>':'')+'</td><td>'+escH(f.whisp_risk_pcrop||'—')+'</td><td style="font-size:11px">'+escH((f.motivos||[]).join(' · '))+'</td></tr>';}).join('')+
       '</tbody></table></div>';
     out.innerHTML=h;
   }catch(err){out.innerHTML='<div style="color:#a32d2d;font-size:13px">Error: '+escH(err.message)+'</div>';}
@@ -3802,8 +3802,8 @@ async function correrCalibracion(){
 }
 function descargarCalibracion(){
   var r=window._calibracion; if(!r) return;
-  var f=[['ref_code','finca','georoots','nota_georoots','nivel_ov','puntaje','B20_pct','P21_pct','P21_ha','AC','whisp_risk_pcrop','motivos']];
-  r.calibracion.filas.forEach(function(x){f.push([x.ref_code,x.finca,x.georoots,x.nota,x.nivel,x.puntaje,x.B20,x.P21_pct,x.P21_ha,x.AC,x.whisp_risk_pcrop,(x.motivos||[]).join(' | ')]);});
+  var f=[['ref_code','finca','geometria','georoots','nota_georoots','nivel_ov','puntaje','B20_pct','P21_pct','P21_ha','P21_entorno_ha','AC','whisp_risk_pcrop','motivos']];
+  r.calibracion.filas.forEach(function(x){f.push([x.ref_code,x.finca,x.geometria||'',x.georoots,x.nota,x.nivel,x.puntaje,x.B20,x.P21_pct,x.P21_ha,x.P21_entorno_ha==null?'':x.P21_entorno_ha,x.AC,x.whisp_risk_pcrop,(x.motivos||[]).join(' | ')]);});
   var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([aCSV(f)],{type:'text/csv'}));a.download='calibracion_'+r.evaluacion.codigo+'.csv';a.click();
 }
 
