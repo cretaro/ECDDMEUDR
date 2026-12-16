@@ -7,12 +7,12 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // ══ Método de riesgo (OV-riesgo) ══
-// Método de riesgo de Origen Verde ("OV-riesgo 1.0").
+// Método de riesgo de Origen Verde ("OV-riesgo 1.1", calibrado con 53 fincas revisadas en GeoRoots).
 // Convierte las columnas de Whisp (unitType = percent) en métricas por finca,
 // un puntaje de 0 a 100 y un nivel: despreciable, revisar o bloqueado.
 // Módulo puro: sin red ni base de datos, para poder probarlo y versionarlo.
 
-const METODO_VERSION = "OV-riesgo 1.0";
+const METODO_VERSION = "OV-riesgo 1.1";
 
 const PARAMETROS = {
   // Pesos del puntaje R (suman 100)
@@ -26,10 +26,12 @@ const PARAMETROS = {
   // Reglas de nivel
   bloqueo_perdida_ha: 0.1,
   bloqueo_perdida_pct: 10, // para fincas declaradas como punto, el área es la declarada
+  // 1.1: la pérdida solo bloquea si JRC ve bosque en 2020 (B20) o si se perdió la mayor parte de la finca;
+  // pérdida de cobertura arbórea sin bosque 2020 (p. ej. poda de sombra en café) pasa a revisar.
+  bloqueo_perdida_sin_bosque_pct: 50,
   bloqueo_protegida_pct: 1,
   revisar_desde: 20,
   revisar_bosque_pct: 10,
-  revisar_acuerdo_min: 0.5,
   umbral_presencia_pct: 10, // un mapa "dice sí" si cubre más de este % de la finca
 };
 
@@ -129,15 +131,16 @@ function evaluarFinca(m: Metricas): ResultadoFinca {
   const motivos: string[] = [];
   let nivel: Nivel = "despreciable";
   if (m.CG === "invalida") motivos.push("geometría inválida");
-  if (m.P21_ha >= p.bloqueo_perdida_ha) motivos.push(`pérdida o alerta posterior a 2020: ${m.P21_ha.toFixed(2)} ha`);
-  else if (m.P21_pct >= p.bloqueo_perdida_pct) motivos.push(`pérdida o alerta posterior a 2020 en el ${m.P21_pct.toFixed(1)} % de la finca`);
+  const bosque2020 = m.B20 >= p.revisar_bosque_pct;
+  if (bosque2020 && m.P21_ha >= p.bloqueo_perdida_ha) motivos.push(`pérdida posterior a 2020 en bosque de 2020: ${m.P21_ha.toFixed(2)} ha`);
+  else if (bosque2020 && m.P21_pct >= p.bloqueo_perdida_pct) motivos.push(`pérdida posterior a 2020 en bosque de 2020: ${m.P21_pct.toFixed(1)} % de la finca`);
+  else if (m.P21_pct >= p.bloqueo_perdida_sin_bosque_pct) motivos.push(`pérdida de cobertura arbórea posterior a 2020 en el ${m.P21_pct.toFixed(0)} % de la finca (${m.P21_ha.toFixed(2)} ha)`);
   if (AP >= p.bloqueo_protegida_pct) motivos.push(`${AP.toFixed(1)} % dentro de un área protegida`);
   if (motivos.length) nivel = "bloqueado";
   else {
     if (puntaje >= p.revisar_desde) motivos.push(`puntaje ${puntaje} ≥ ${p.revisar_desde}`);
-    if (m.P21_pct > 0) motivos.push(`pérdida o alerta menor posterior a 2020 (${m.P21_pct.toFixed(1)} %)`);
+    if (m.P21_pct > 0) motivos.push(`pérdida de cobertura arbórea posterior a 2020 en el ${m.P21_pct.toFixed(1)} % (${m.P21_ha.toFixed(2)} ha)${bosque2020 ? "" : " sin bosque JRC en 2020: verificar si es poda de sombra o renovación"}`);
     if (m.B20 >= p.revisar_bosque_pct) motivos.push(`bosque en 2020 en el ${m.B20.toFixed(0)} % de la finca${m.commodity_2020 ? " (Whisp ve cultivo en 2020: posible café bajo sombra)" : ""}`);
-    if (m.AC < p.revisar_acuerdo_min) motivos.push(`los mapas de bosque 2020 no coinciden (acuerdo ${m.AC})`);
     if (m.whisp_risk_pcrop === "high") motivos.push("Whisp marca riesgo alto para cultivos perennes");
     if (motivos.length) nivel = "revisar";
   }
