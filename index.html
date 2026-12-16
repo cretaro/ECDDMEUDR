@@ -1349,6 +1349,14 @@ table.records tr:hover td { background: var(--accent-light); }
         </div>
       </div>
       <div id="emp-list"></div>
+      <div class="section-card visible" style="margin-top:16px">
+        <div class="card-header"><div class="card-header-icon">🛰️</div><div><h2>Calibración del riesgo</h2><p>Compara el riesgo automático con las revisiones hechas en GeoRoots</p></div></div>
+        <div class="card-body">
+          <p style="font-size:13px;color:var(--ink2);margin-bottom:10px">Evalúa con Whisp todas las fincas de los registros ya verificados. En los registros con alerta, cuenta como alerta solo las fincas nombradas en la nota de verificación.</p>
+          <button class="btn btn-primary" id="btn-calibrar" onclick="correrCalibracion()">🛰️ Correr calibración</button>
+          <div id="cal-resultado" style="margin-top:14px"></div>
+        </div>
+      </div>
     </main>
   </div>
 </div>
@@ -1578,7 +1586,7 @@ async function guardarNuevaClave(){
 
 async function doLogout(){
   try{ const db=getSupa(); if(db) await db.auth.signOut(); }catch(e){}
-  currentUser=null; records=[]; dashAll=[]; users=[]; expAll=[]; expRegs=[]; expLotes=[]; expMap={}; expPorRegistro={}; expSel=null;
+  currentUser=null; records=[]; dashAll=[]; users=[]; expAll=[]; expRegs=[]; expLotes=[]; expMap={}; expPorRegistro={}; expSel=null; evPorExp={}; paqPorExp={};
   document.getElementById('appShell').style.display='none';
   document.getElementById('loginScreen').style.display='flex';
   document.getElementById('li-user').value='';
@@ -3314,13 +3322,17 @@ function verExportacion(id){
   } else {
     h+='<div style="font-size:12px;color:var(--ink3);margin-top:10px">Esta exportación está '+(EXP_ESTADOS[e.estado]||e.estado)+': ya no admite cambios en sus lotes.</div>';
   }
+  h+='<h3 style="font-size:14px;margin:22px 0 8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">Evaluación de riesgo de deforestación'+
+    (!cerrada?'<button class="btn btn-secondary" id="btn-evaluar" onclick="evaluarRiesgo()"'+(t.n?'':' disabled title="Agregue al menos un lote ICO"')+'>🛰️ Evaluar riesgo</button>':'')+'</h3>'+
+    '<div id="ev-panel" style="margin-bottom:8px"><div style="font-size:12px;color:var(--ink3)">Cargando…</div></div>';
   h+='<h3 style="font-size:14px;margin:22px 0 8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">Paquete para el importador'+
     (e.estado!=='anulada'?'<button class="btn btn-primary" id="btn-paquete" onclick="generarPaquete()"'+(t.n?'':' disabled title="Agregue al menos un lote ICO"')+'>📦 Generar paquete</button>':'')+'</h3>'+
-    '<div style="font-size:12px;color:var(--ink3);margin-bottom:8px">ZIP con manifiesto y hashes SHA-256, resumen PDF de la DDS, datos para TRACES en JSON, GeoJSON validado, trazabilidad en CSV y documentos firmados. Cada generación queda guardada como una versión nueva.</div>'+
+    '<div style="font-size:12px;color:var(--ink3);margin-bottom:8px">Requiere la última evaluación de riesgo aprobada y vigente. ZIP con manifiesto y hashes SHA-256, resumen PDF de la DDS, datos para TRACES en JSON, GeoJSON evaluado, evaluación de riesgo (PDF y CSV), trazabilidad en CSV y documentos firmados. Cada generación queda guardada como una versión nueva.</div>'+
     '<div id="paq-revision" style="margin-bottom:8px"></div><div id="paq-lista" style="overflow-x:auto"><div style="font-size:12px;color:var(--ink3)">Cargando…</div></div>';
   h+='</div>';
   card.innerHTML=h; card.classList.add('visible');
   cargarPaquetes(e.id);
+  cargarEvaluacion(e.id);
   sugerirKgLote();
   pintarListaExportaciones();
   card.scrollIntoView({behavior:'smooth',block:'start'});
@@ -3502,7 +3514,7 @@ function datosDDS(d,rev){
   };
 }
 
-function pdfResumen(d,rev,dds,meta){
+function pdfResumen(d,rev,dds,meta,ev){
   var J=window.jspdf.jsPDF, doc=new J({unit:'mm',format:'a4'}), e=d.exp, y=18, W=210, M=16;
   var verde=[30,77,43];
   function linea(){doc.setDrawColor(220);doc.line(M,y,W-M,y);y+=4;}
@@ -3536,10 +3548,14 @@ function pdfResumen(d,rev,dds,meta){
   titulo('Verificación de no deforestación');
   d.regs.forEach(function(r){campo(r.ref_code,(r.verificacion_deforestacion==='sin_alerta'?'Sin alerta':r.verificacion_deforestacion==='alerta'?'ALERTA':'Sin verificar')+(r.verificacion_nota?' · '+r.verificacion_nota:''));});
   salto(10);doc.setFontSize(8);doc.setTextColor(110);
-  doc.text(doc.splitTextToSize('La evaluación de riesgo cuantificada se añadirá en una próxima versión del paquete. La integridad de cada archivo se comprueba con los hashes SHA-256 de 00_manifiesto.json.',W-2*M),M,y+4);
+  titulo('Evaluación de riesgo');
+  campo('Evaluación',ev.codigo+' · '+ev.metodo_version);campo('Resultado','Riesgo '+ev.nivel+' · '+ev.puntaje+'/100 · aprobada '+new Date(ev.aprobada_en).toLocaleDateString('es-CO'));
+  campo('Detalle','04_evaluacion_riesgo.pdf y 05_evaluacion_riesgo.csv');
+  salto(10);doc.setFontSize(8);doc.setTextColor(110);
+  doc.text(doc.splitTextToSize('La integridad de cada archivo se comprueba con los hashes SHA-256 de 00_manifiesto.json. El GeoJSON del paquete es el mismo que se evaluó (SHA-256 '+ev.geojson_sha256+').',W-2*M),M,y+4);
   var n=doc.getNumberOfPages();
   for(var i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(7.5);doc.setTextColor(120);
-    doc.text('Exportación '+e.codigo+' · Paquete v'+meta.version+' · '+meta.fecha.slice(0,10)+' · Página '+i+' de '+n,M,290);}
+    doc.text('Exportación '+e.codigo+' · Evaluación '+ev.codigo+' · Riesgo '+ev.nivel+' ('+ev.puntaje+'/100) · Paquete v'+meta.version+' · '+meta.fecha.slice(0,10)+' · Pág. '+i+'/'+n,M,290);}
   return doc.output('arraybuffer');
 }
 
@@ -3548,6 +3564,12 @@ async function generarPaquete(){
   var btn=document.getElementById('btn-paquete'); if(btn){btn.disabled=true;btn.textContent='Generando…';}
   try{
     await paqLibs();
+    await cargarEvaluacion(e.id);
+    var ev=(evPorExp[e.id]||{}).ev;
+    if(!ev||ev.estado!=='aprobada'){showToast('Primero evalúe el riesgo y apruebe la evaluación','error');return;}
+    if(!ev.vigente){showToast('Las fincas cambiaron desde la evaluación '+ev.codigo+': vuelva a evaluar','error');return;}
+    var evc=await getSupa().from('evaluaciones_riesgo').select('*').eq('id',ev.id).single();
+    if(evc.error) throw evc.error; ev=evc.data;
     var d=await datosPaquete(e), rev=revisarPaquete(d);
     if(rev.bloqueos.length){mostrarRevisionPaquete(rev);showToast('El paquete tiene bloqueos: revíselos','error');return;}
     if(rev.avisos.length&&!confirm('El paquete tiene '+rev.avisos.length+' aviso(s):\n\n• '+rev.avisos.slice(0,12).join('\n• ')+(rev.avisos.length>12?'\n…':'')+'\n\n¿Generarlo de todos modos?')) return;
@@ -3556,17 +3578,19 @@ async function generarPaquete(){
     if(prev.error) throw prev.error;
     var version=((prev.data&&prev.data[0]&&prev.data[0].version)||0)+1, fecha=new Date().toISOString();
     var base=e.codigo+'_v'+version, meta={version:version,fecha:fecha};
-    var dds=datosDDS(d,rev);
-    var geojson={type:'FeatureCollection',features:rev.features};
+    var dds=datosDDS(d,{features:ev.geojson.features.map(function(f){var g=JSON.parse(JSON.stringify(f));delete g.properties.plotId;return g;})});
+    var geojson=ev.geojson;   // el mismo GeoJSON que se evaluó (su SHA-256 está en la evaluación)
     var traz=[['marca_ico','kg_lote','sacos','registro_cddm','proveedor','nit','finca_parcela','productor','area_ha','municipio','departamento','fecha_transaccion','factura','verificacion_deforestacion']];
     d.lotes.forEach(function(l){var r=d.regs.find(function(x){return x.id===l.registro_id;})||{};
       var ps=d.parcelas.filter(function(p){return p.registro_id===r.id;});
       (ps.length?ps:[{}]).forEach(function(p){traz.push([l.marca_ico,l.kg,l.sacos,r.ref_code,r.proveedor,r.nit,p.nombre,p.productor||r.proveedor,p.area_ha,r.municipio,r.region,r.fecha_trans,r.factura,r.verificacion_deforestacion]);});});
     var archivos=[
-      {nombre:'01_resumen_DDS.pdf',datos:pdfResumen(d,rev,dds,meta),tipo:'application/pdf'},
+      {nombre:'01_resumen_DDS.pdf',datos:pdfResumen(d,rev,dds,meta,ev),tipo:'application/pdf'},
       {nombre:'02_datos_DDS.json',datos:JSON.stringify(dds,null,2),tipo:'application/json'},
       {nombre:'03_geolocalizacion.geojson',datos:JSON.stringify(geojson),tipo:'application/geo+json'},
-      {nombre:'04_trazabilidad.csv',datos:aCSV(traz),tipo:'text/csv'}
+      {nombre:'04_evaluacion_riesgo.pdf',datos:pdfEvaluacion(ev,e,meta),tipo:'application/pdf'},
+      {nombre:'05_evaluacion_riesgo.csv',datos:csvEvaluacion(ev),tipo:'text/csv'},
+      {nombre:'06_trazabilidad.csv',datos:aCSV(traz),tipo:'text/csv'}
     ];
     for(var i=0;i<d.regs.length;i++){var r=d.regs[i]; if(!r.archivo_path) continue;
       var dl=await db.storage.from(BUCKET).download(r.archivo_path);
@@ -3579,7 +3603,8 @@ async function generarPaquete(){
       exportador:d.empresa.nombre||null,importador:e.importador_nombre||null,
       lotes_ico:d.lotes.map(function(l){return {marca_ico:l.marca_ico,kg:+l.kg,sacos:l.sacos||null};}),
       registros_cddm:d.regs.map(function(r){return r.ref_code;}),
-      evaluacion_riesgo:null,avisos:rev.avisos,archivos:lista};
+      evaluacion_riesgo:{id:ev.id,codigo:ev.codigo,metodo:ev.metodo_version,puntaje:+ev.puntaje,nivel:ev.nivel,aprobada_en:ev.aprobada_en,geojson_sha256:ev.geojson_sha256},
+      avisos:rev.avisos,archivos:lista.map(function(x){x.evaluacion=ev.codigo;return x;})};
     var zip=new JSZip(), carpeta=zip.folder(base);
     carpeta.file('00_manifiesto.json',JSON.stringify(manifiesto,null,2));
     archivos.forEach(function(a){carpeta.file(a.nombre,a.bytes);});
@@ -3588,7 +3613,7 @@ async function generarPaquete(){
     var path=e.org_id+'/paquetes/'+base+'.zip';
     var up=await db.storage.from(BUCKET).upload(path,blob,{contentType:'application/zip',upsert:true});
     if(up.error) throw up.error;
-    var reg=await db.rpc('registrar_paquete',{p_exportacion:e.id,p_version:version,p_sha256:zsha,p_manifiesto:manifiesto,p_archivo_path:path,p_bytes:zbytes.byteLength});
+    var reg=await db.rpc('registrar_paquete',{p_exportacion:e.id,p_version:version,p_sha256:zsha,p_manifiesto:manifiesto,p_archivo_path:path,p_bytes:zbytes.byteLength,p_evaluacion:ev.id});
     if(reg.error) throw reg.error;
     var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=base+'.zip';a.click();
     showToast('Paquete '+base+'.zip generado');
@@ -3627,6 +3652,159 @@ async function marcarEntregado(id){
   var r=await getSupa().rpc('marcar_paquete_entregado',{p_paquete:id,p_destinatario:quien});
   if(r.error){showToast('Error: '+r.error.message,'error');return;}
   showToast('Paquete marcado como entregado'); await renderExportaciones();
+}
+
+// ══ EVALUACIÓN DE RIESGO ══
+// La calcula la Edge Function evaluar-riesgo (Whisp + método OV-riesgo); aquí se muestra,
+// se revisan las fincas en "revisar" y se aprueba. El paquete exige la última aprobada y vigente.
+var evPorExp={};
+var NIVEL_UI={despreciable:['🟢','Despreciable','#1e4d2b','#e3f1e5'],revisar:['🟡','Revisar','#8a5a00','#fff4e0'],bloqueado:['🔴','Bloqueado','#a32d2d','#fde8e8']};
+function badgeNivel(n,p){var x=NIVEL_UI[n]||['⚪',n,'#555','#eee'];return '<span style="display:inline-block;padding:2px 9px;border-radius:12px;font-size:12px;font-weight:700;color:'+x[2]+';background:'+x[3]+'">'+x[0]+' '+x[1]+(p!=null?' · '+p+'/100':'')+'</span>';}
+
+async function invocarFuncion(nombre,body){
+  var r=await getSupa().functions.invoke(nombre,{body:body});
+  if(r.error){var msg=r.error.message;try{var j=await r.error.context.json();if(j&&j.error)msg=j.error;}catch(ex){}throw new Error(msg);}
+  return r.data;
+}
+
+async function cargarEvaluacion(expId){
+  var db=getSupa(), t=expTotales(expId), regIds=t.regs.map(function(r){return r.id;});
+  var q=await Promise.all([
+    db.from('evaluaciones_riesgo').select('id,codigo,metodo_version,geojson_sha256,puntaje,nivel,fincas,estado,decisiones,created_at,aprobada_en').eq('exportacion_id',expId).order('created_at',{ascending:false}).limit(1),
+    regIds.length?db.from('eudr_parcelas').select('id').in('registro_id',regIds):Promise.resolve({data:[]})
+  ]);
+  if(q[0].error){evPorExp[expId]={error:q[0].error};pintarEvaluacion(expId);return;}
+  var ev=(q[0].data||[])[0]||null;
+  if(ev){
+    var actuales=(q[1].data||[]).map(function(p){return p.id;}).sort().join(',');
+    var evaluadas=(ev.fincas||[]).map(function(f){return f.parcela_id;}).sort().join(',');
+    ev.vigente=actuales===evaluadas;
+  }
+  evPorExp[expId]={ev:ev};
+  pintarEvaluacion(expId);
+}
+
+function pintarEvaluacion(expId){
+  var el=document.getElementById('ev-panel'); if(!el||expSel!==expId) return;
+  var st=evPorExp[expId]||{};
+  if(st.error){el.innerHTML='<div style="font-size:12px;color:var(--ink3)">La evaluación de riesgo aún no está activa en la base de datos (falta aplicar la migración <code>20261217_01_riesgo.sql</code> y publicar la función <code>evaluar-riesgo</code>).</div>';return;}
+  var ev=st.ev;
+  if(!ev){el.innerHTML='<div style="font-size:13px;color:var(--ink3)">Aún no hay evaluación. Pulse «Evaluar riesgo» para cruzar las fincas con los mapas satelitales (Whisp, FAO).</div>';return;}
+  var dec=ev.decisiones||{}, calc=ev.estado==='calculada';
+  var cuenta={despreciable:0,revisar:0,bloqueado:0}; (ev.fincas||[]).forEach(function(f){cuenta[f.nivel]=(cuenta[f.nivel]||0)+1;});
+  var pend=(ev.fincas||[]).filter(function(f){return f.nivel==='revisar'&&!(dec[f.parcela_id]&&dec[f.parcela_id].decision==='aceptar');}).length;
+  var h='<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">'+
+    '<strong style="font-family:\'DM Mono\',monospace">'+escH(ev.codigo)+'</strong>'+badgeNivel(ev.nivel,ev.puntaje)+
+    '<span style="font-size:12px;color:var(--ink3)">'+escH(ev.metodo_version)+' · '+new Date(ev.created_at).toLocaleString('es-CO')+' · GeoJSON '+ev.geojson_sha256.slice(0,8)+'…</span>'+
+    '<span style="font-size:12px;font-weight:700">'+(ev.estado==='aprobada'?'✅ Aprobada '+new Date(ev.aprobada_en).toLocaleDateString('es-CO'):ev.estado==='rechazada'?'⛔ Rechazada':'⏳ Pendiente de aprobación')+'</span></div>';
+  if(!ev.vigente) h+='<div style="background:#fff4e0;border-left:4px solid #c08a1a;padding:8px 12px;border-radius:6px;font-size:12px;margin-bottom:8px">Las fincas de la exportación cambiaron desde esta evaluación: vuelva a evaluar antes de generar el paquete.</div>';
+  h+='<div style="font-size:12px;color:var(--ink2);margin-bottom:8px">'+cuenta.despreciable+' despreciable · '+cuenta.revisar+' revisar · '+cuenta.bloqueado+' bloqueado</div>';
+  h+='<div style="overflow-x:auto"><table class="records"><thead><tr><th>Finca</th><th>Registro</th><th>Nivel</th><th title="% con bosque en 2020 (JRC GFC 2020)">B20</th><th title="Pérdida o alerta posterior a 2020">P21</th><th>Motivos</th><th>Revisión</th></tr></thead><tbody>'+
+    (ev.fincas||[]).map(function(f){
+      var m=f.metricas||{}, d=dec[f.parcela_id];
+      var rev=d?(d.decision==='aceptar'?'✅ Aceptada':'⛔ Excluida')+'<div style="font-size:11px;color:var(--ink3)">'+escH(d.justificacion)+'</div>'
+        :(f.nivel==='revisar'&&calc?'<button class="btn-sm primary" onclick="revisarFinca(\''+ev.id+'\',\''+f.parcela_id+'\',\'aceptar\')">Aceptar</button>':f.nivel==='bloqueado'?'<span style="font-size:11px;color:#a32d2d">Corrija o quite el lote</span>':'—');
+      return '<tr><td><strong>'+escH(f.finca||'—')+'</strong><div style="font-size:11px;color:var(--ink3)">'+escH(f.productor||'')+' · '+(+f.area_ha||0).toFixed(2)+' ha · '+escH(f.geometria==='Polygon'?'polígono':'punto')+'</div></td>'+
+        '<td style="font-family:\'DM Mono\',monospace;font-size:11px">'+escH(f.ref_code||'')+'</td><td>'+badgeNivel(f.nivel,f.puntaje)+'</td>'+
+        '<td>'+(m.B20!=null?m.B20+' %':'—')+'</td><td>'+(m.P21_ha!=null?m.P21_ha+' ha<div style="font-size:11px;color:var(--ink3)">'+m.P21_pct+' %</div>':'—')+'</td>'+
+        '<td style="font-size:11px;max-width:260px">'+escH((f.motivos||[]).join(' · ')||'Sin hallazgos')+'</td><td style="font-size:12px">'+rev+'</td></tr>';
+    }).join('')+'</tbody></table></div>';
+  if(calc) h+='<div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn btn-primary" onclick="aprobarEvaluacion(\''+ev.id+'\')"'+(cuenta.bloqueado||pend?' disabled':'')+'>✔ Aprobar evaluación</button>'+
+    '<span style="font-size:12px;color:var(--ink3)">'+(cuenta.bloqueado?'No se puede aprobar con fincas bloqueadas: corrija la geometría o quite el lote y vuelva a evaluar.':pend?'Faltan '+pend+' finca(s) en revisión por aceptar con justificación.':'Lista para aprobar.')+'</span></div>';
+  el.innerHTML=h;
+}
+
+async function evaluarRiesgo(){
+  var e=expMap[expSel]; if(!e) return;
+  var b=document.getElementById('btn-evaluar'); if(b){b.disabled=true;b.textContent='Consultando mapas satelitales…';}
+  try{
+    var r=await invocarFuncion('evaluar-riesgo',{exportacion_id:e.id});
+    showToast('Evaluación '+r.evaluacion.codigo+': '+r.evaluacion.nivel+' ('+r.evaluacion.puntaje+'/100)');
+    await cargarEvaluacion(e.id);
+  }catch(err){showToast('Error al evaluar: '+err.message,'error');}
+  finally{var b2=document.getElementById('btn-evaluar'); if(b2){b2.disabled=false;b2.textContent='🛰️ Evaluar riesgo';}}
+}
+async function revisarFinca(evId,parcela,decision){
+  var j=prompt('Justificación de la revisión (qué vio en el mapa y por qué la acepta):');
+  if(j===null) return;
+  var r=await getSupa().rpc('revisar_finca_evaluacion',{p_evaluacion:evId,p_parcela:parcela,p_decision:decision,p_justificacion:j});
+  if(r.error){showToast('Error: '+r.error.message,'error');return;}
+  showToast('Revisión guardada'); cargarEvaluacion(expSel);
+}
+async function aprobarEvaluacion(evId){
+  if(!confirm('¿Aprobar la evaluación? Quedará registrada con su nombre y no se podrá cambiar.')) return;
+  var r=await getSupa().rpc('aprobar_evaluacion',{p_evaluacion:evId});
+  if(r.error){showToast('Error: '+r.error.message,'error');return;}
+  showToast('Evaluación aprobada'); cargarEvaluacion(expSel);
+}
+
+function csvEvaluacion(ev){
+  var f=[['finca','registro_cddm','productor','area_ha','geometria','nivel','puntaje','B20_pct','P21_pct','P21_ha','AC','whisp_risk_pcrop','motivos','revision','justificacion']];
+  (ev.fincas||[]).forEach(function(x){var m=x.metricas||{},d=(ev.decisiones||{})[x.parcela_id]||{};
+    f.push([x.finca,x.ref_code,x.productor,x.area_ha,x.geometria,x.nivel,x.puntaje,m.B20,m.P21_pct,m.P21_ha,m.AC,m.whisp_risk_pcrop,(x.motivos||[]).join(' | '),d.decision||'',d.justificacion||'']);});
+  return aCSV(f);
+}
+
+function pdfTxt(t){return String(t==null?'':t).replace(/≥/g,'>=').replace(/≤/g,'<=');}
+function pdfEvaluacion(ev,e,meta){
+  var J=window.jspdf.jsPDF, doc=new J({unit:'mm',format:'a4'}), y=18, W=210, M=16;
+  function salto(h){if(y+h>275){doc.addPage();y=18;}}
+  doc.setFillColor(30,77,43);doc.rect(0,0,W,12,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(10);
+  doc.text('Origen Verde · Evaluación de riesgo de deforestación',M,8);doc.setTextColor(0);
+  y=24;doc.setFont('courier','bold');doc.setFontSize(16);doc.text(ev.codigo+'  ·  '+e.codigo,M,y);y+=7;
+  doc.setFont('helvetica','bold');doc.setFontSize(13);
+  var col={despreciable:[30,120,60],revisar:[170,110,0],bloqueado:[163,45,45]}[ev.nivel]||[0,0,0];
+  doc.setTextColor.apply(doc,col);doc.text('Riesgo '+ev.nivel+' · '+ev.puntaje+'/100',M,y);doc.setTextColor(0);y+=6;
+  doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(90);
+  [ 'Método: '+ev.metodo_version+' · calculada '+new Date(ev.created_at).toLocaleString('es-CO')+' · aprobada '+(ev.aprobada_en?new Date(ev.aprobada_en).toLocaleString('es-CO'):'—'),
+    'Fuentes: Whisp (FAO / Forest Data Partnership) sobre Google Earth Engine: JRC Global Forest Cover 2020 (EUFO_2020), GLAD Primary, TMF, pérdida de cobertura arbórea Hansen/UMD y alertas RADD, GLAD-L y GLAD-S2.',
+    'SHA-256 del GeoJSON evaluado: '+ev.geojson_sha256,
+    'Nivel por finca: bloqueado si la pérdida o alerta posterior al 31/12/2020 es >= 0,1 ha (o >= 10 % en fincas declaradas como punto) o si la geometría es inválida; revisar si el puntaje es >= 20, el bosque 2020 >= 10 %, los mapas no coinciden o hay pérdida menor. El nivel de la exportación es el peor de sus fincas; su puntaje, la media ponderada por kg.'
+  ].forEach(function(t){var ls=doc.splitTextToSize(pdfTxt(t),W-2*M);doc.text(ls,M,y);y+=4.2*ls.length;});
+  doc.setTextColor(0);y+=3;
+  var cols=[['Finca',M],['Registro',M+46],['Nivel',M+80],['Pts',M+102],['B20 %',M+112],['P21 ha',M+126],['Motivos / revisión',M+142]];
+  doc.setFont('helvetica','bold');doc.setFontSize(8);cols.forEach(function(c){doc.text(c[0],c[1],y);});y+=1.5;doc.setDrawColor(200);doc.line(M,y,W-M,y);y+=4;
+  doc.setFont('helvetica','normal');
+  (ev.fincas||[]).forEach(function(f){var m=f.metricas||{},d=(ev.decisiones||{})[f.parcela_id];
+    var mot=doc.splitTextToSize(pdfTxt(((f.motivos||[]).join('; ')||'Sin hallazgos')+(d?' — Revisión: '+d.decision+': '+d.justificacion:'')),W-M-(M+142));
+    salto(Math.max(5,mot.length*3.6)+1);
+    doc.text(doc.splitTextToSize(String(f.finca||'—'),44)[0],cols[0][1],y);doc.text(String(f.ref_code||''),cols[1][1],y);
+    doc.setTextColor.apply(doc,{despreciable:[30,120,60],revisar:[170,110,0],bloqueado:[163,45,45]}[f.nivel]||[0,0,0]);doc.text(String(f.nivel),cols[2][1],y);doc.setTextColor(0);
+    doc.text(String(f.puntaje),cols[3][1],y);doc.text(String(m.B20!=null?m.B20:'—'),cols[4][1],y);doc.text(String(m.P21_ha!=null?m.P21_ha:'—'),cols[5][1],y);
+    doc.text(mot,cols[6][1],y);y+=Math.max(5,mot.length*3.6);});
+  var n=doc.getNumberOfPages();
+  for(var i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(7.5);doc.setTextColor(120);
+    doc.text('Exportación '+e.codigo+' · Evaluación '+ev.codigo+' · Riesgo '+ev.nivel+' ('+ev.puntaje+'/100) · Paquete v'+meta.version+' · Página '+i+' de '+n,M,290);}
+  return doc.output('arraybuffer');
+}
+
+// ── Calibración (Config, solo super) ──
+async function correrCalibracion(){
+  var b=document.getElementById('btn-calibrar'), out=document.getElementById('cal-resultado');
+  b.disabled=true;b.textContent='Consultando Whisp…';out.innerHTML='';
+  try{
+    var r=await invocarFuncion('evaluar-riesgo',{modo:'calibracion'}), c=r.calibracion, mz=c.matriz;
+    window._calibracion=r;
+    var celda=function(k,bueno){return '<td style="text-align:center;font-weight:700;'+(bueno?'color:var(--accent)':mz[k]?'color:#a32d2d':'')+'">'+mz[k]+'</td>';};
+    var h='<div style="font-size:13px;margin-bottom:8px">Evaluación <strong>'+escH(r.evaluacion.codigo)+'</strong> · '+c.filas.length+' fincas</div>'+
+      '<table class="records" style="max-width:520px;margin-bottom:12px"><thead><tr><th>GeoRoots \\ OV-riesgo</th><th>🔴 Bloqueado</th><th>🟡 Revisar</th><th>🟢 Despreciable</th></tr></thead><tbody>'+
+      '<tr><td>Con alerta</td>'+celda('alerta_bloqueado',1)+celda('alerta_revisar',0)+celda('alerta_despreciable',0)+'</tr>'+
+      '<tr><td>Sin alerta</td>'+celda('sin_alerta_bloqueado',0)+celda('sin_alerta_revisar',1)+celda('sin_alerta_despreciable',1)+'</tr></tbody></table>'+
+      '<div style="font-size:12px;color:var(--ink3);margin-bottom:8px">Lo ideal: toda finca con alerta en Bloqueado y ninguna sin alerta en Bloqueado. Revisar es aceptable para casos dudosos (p. ej. café bajo sombra).</div>'+
+      '<button class="btn-sm primary" onclick="descargarCalibracion()">⬇ Descargar CSV</button>'+
+      '<div style="overflow-x:auto;margin-top:10px"><table class="records"><thead><tr><th>Registro</th><th>Finca</th><th>GeoRoots</th><th>OV-riesgo</th><th>B20</th><th>P21</th><th>Whisp</th><th>Motivos</th></tr></thead><tbody>'+
+      c.filas.map(function(f){var ok=(f.georoots==='alerta')===(f.nivel==='bloqueado');
+        return '<tr'+(ok?'':' style="background:#fff4e0"')+'><td style="font-family:\'DM Mono\',monospace;font-size:11px">'+escH(f.ref_code)+'</td><td>'+escH(f.finca)+'</td><td>'+(f.georoots==='alerta'?'🚨 alerta':'🌳 sin alerta')+'</td><td>'+badgeNivel(f.nivel,f.puntaje)+'</td><td>'+f.B20+' %</td><td>'+f.P21_ha+' ha ('+f.P21_pct+' %)</td><td>'+escH(f.whisp_risk_pcrop||'—')+'</td><td style="font-size:11px">'+escH((f.motivos||[]).join(' · '))+'</td></tr>';}).join('')+
+      '</tbody></table></div>';
+    out.innerHTML=h;
+  }catch(err){out.innerHTML='<div style="color:#a32d2d;font-size:13px">Error: '+escH(err.message)+'</div>';}
+  finally{b.disabled=false;b.textContent='🛰️ Correr calibración';}
+}
+function descargarCalibracion(){
+  var r=window._calibracion; if(!r) return;
+  var f=[['ref_code','finca','georoots','nota_georoots','nivel_ov','puntaje','B20_pct','P21_pct','P21_ha','AC','whisp_risk_pcrop','motivos']];
+  r.calibracion.filas.forEach(function(x){f.push([x.ref_code,x.finca,x.georoots,x.nota,x.nivel,x.puntaje,x.B20,x.P21_pct,x.P21_ha,x.AC,x.whisp_risk_pcrop,(x.motivos||[]).join(' | ')]);});
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([aCSV(f)],{type:'text/csv'}));a.download='calibracion_'+r.evaluacion.codigo+'.csv';a.click();
 }
 
 // ══ INIT ══
