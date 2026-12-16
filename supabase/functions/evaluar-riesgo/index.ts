@@ -1,5 +1,6 @@
 // Edge Function: evaluar-riesgo
 // POST { exportacion_id }          → evalúa las fincas de una exportación y guarda la evaluación
+// POST { modo: "registro", registro_id } → evalúa las fincas de un solo registro CDDM (consulta individual)
 // POST { modo: "calibracion" }     → (solo super) evalúa las fincas ya revisadas en GeoRoots y
 //                                    compara el nivel automático con la revisión manual
 // Requiere el secreto WHISP_API_KEY. Usa SUPABASE_URL, SUPABASE_ANON_KEY y
@@ -386,6 +387,7 @@ Deno.serve(async (req) => {
 
     // ── Qué fincas se evalúan ──
     let exp: any = null;
+    let reg: any = null;
     let registros: any[] = [];
     let lotes: any[] = [];
     if (entrada.modo === "calibracion") {
@@ -393,6 +395,13 @@ Deno.serve(async (req) => {
       const r = await admin.from("eudr_registros").select("*").neq("verificacion_deforestacion", "sin_verificar");
       if (r.error) throw r.error;
       registros = r.data ?? [];
+    } else if (entrada.modo === "registro") {
+      // La lectura con el cliente del usuario aplica RLS: si no lo ve, no lo evalúa
+      const r = await usuario.from("eudr_registros").select("*").eq("id", entrada.registro_id).maybeSingle();
+      if (r.error || !r.data) return json({ error: "Registro no encontrado o sin permiso" }, 404);
+      if (perfil.rol !== "super" && r.data.org_id !== perfil.org_id) return json({ error: "Sin permiso sobre este registro" }, 403);
+      reg = r.data;
+      registros = [reg];
     } else {
       // La lectura con el cliente del usuario aplica RLS: si no la ve, no la evalúa
       const e = await usuario.from("exportaciones").select("*").eq("id", entrada.exportacion_id).maybeSingle();
@@ -491,9 +500,10 @@ Deno.serve(async (req) => {
 
     // ── Guardar (registro inmutable) ──
     const ins = await admin.from("evaluaciones_riesgo").insert({
-      tipo: entrada.modo === "calibracion" ? "calibracion" : "exportacion",
+      tipo: entrada.modo === "calibracion" ? "calibracion" : entrada.modo === "registro" ? "registro" : "exportacion",
       exportacion_id: exp?.id ?? null,
-      org_id: exp?.org_id ?? null,
+      registro_id: reg?.id ?? null,
+      org_id: exp?.org_id ?? reg?.org_id ?? null,
       metodo_version: METODO_VERSION,
       parametros: PARAMETROS,
       fuentes: { whisp: WHISP_URL, columnas: FUENTES, unitType: "percent", fecha_consulta: new Date().toISOString(), analisis: `puntos como círculo del área declarada; entorno de ${PARAMETROS.entorno_m} m alrededor de cada finca` },
