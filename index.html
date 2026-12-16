@@ -3167,9 +3167,12 @@ async function renderExportaciones(){
     db.from('exportacion_lotes').select('*').order('created_at')
   ]);
   if(q[0].error){
-    av.innerHTML=/exportaciones|relation|schema cache/i.test(q[0].error.message)
-      ?'Las exportaciones aún no están activas en la base de datos (falta aplicar la migración <code>20261215_01_exportaciones.sql</code>).'
-      :'Error: '+escH(q[0].error.message);
+    var msg=q[0].error.message||'';
+    av.innerHTML=/permission denied/i.test(msg)
+      ?'La base de datos no da permiso de lectura sobre las exportaciones (falta aplicar <code>20261217_03_grants_authenticated.sql</code>). Detalle: '+escH(msg)
+      :/does not exist|schema cache/i.test(msg)
+      ?'Las exportaciones aún no están activas en la base de datos (falta aplicar la migración <code>20261215_01_exportaciones.sql</code>). Detalle: '+escH(msg)
+      :'Error: '+escH(msg);
     av.style.display='block'; expAll=[]; pintarListaExportaciones(); return;
   }
   expAll=q[0].data||[]; expRegs=q[1].data||[]; expEmpresas=q[2].data||[]; expLotes=q[3].data||[];
