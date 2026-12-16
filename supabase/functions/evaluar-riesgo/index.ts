@@ -7,12 +7,12 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // ══ Método de riesgo (OV-riesgo) ══
-// Método de riesgo de Origen Verde ("OV-riesgo 1.1", calibrado con 53 fincas revisadas en GeoRoots).
+// Método de riesgo de Origen Verde ("OV-riesgo 1.2", calibrado con 53 fincas revisadas en GeoRoots).
 // Convierte las columnas de Whisp (unitType = percent) en métricas por finca,
 // un puntaje de 0 a 100 y un nivel: despreciable, revisar o bloqueado.
 // Módulo puro: sin red ni base de datos, para poder probarlo y versionarlo.
 
-const METODO_VERSION = "OV-riesgo 1.1";
+const METODO_VERSION = "OV-riesgo 1.2";
 
 const PARAMETROS = {
   // Pesos del puntaje R (suman 100)
@@ -32,6 +32,11 @@ const PARAMETROS = {
   bloqueo_protegida_pct: 1,
   revisar_desde: 20,
   revisar_bosque_pct: 10,
+  // 1.2: una finca declarada como punto se analiza como un círculo de su área declarada (Whisp mira
+  // solo un píxel en un punto) y cada finca se analiza también en su entorno inmediato.
+  entorno_m: 100, // margen alrededor de la finca
+  entorno_revisar_ha: 0.05, // pérdida posterior a 2020 en el entorno que manda a revisar
+  area_minima_punto_ha: 0.1,
   umbral_presencia_pct: 10, // un mapa "dice sí" si cubre más de este % de la finca
 };
 
@@ -49,6 +54,8 @@ interface Metricas {
   B20: number; // % de la finca con bosque 2020 (EUFO)
   P21_pct: number; // % de la finca con pérdida o alerta posterior a 2020
   P21_ha: number; // ha con pérdida o alerta posterior a 2020
+  P21_entorno_pct: number | null; // % del entorno (finca + margen) con pérdida posterior a 2020
+  P21_entorno_ha: number | null;
   AP: number | null; // % en área protegida (null: sin fuente)
   AC: number; // acuerdo entre mapas de bosque 2020 (0..1)
   CG: "valida" | "invalida";
@@ -70,28 +77,41 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-function metricas(props: Record<string, unknown>, areaHa: number, geometriaValida = true): Metricas {
-  const p = PARAMETROS;
-  const B20 = Math.min(100, num(props[FUENTES.bosque_2020_ref]));
-  // Pérdida posterior a 2020: por fuente se suma por años; se toma la fuente con mayor valor
+// Pérdida posterior a 2020: por fuente se suma por años; se toma la fuente con mayor valor
+function perdida(props: Record<string, unknown>): { P21_pct: number; fuentes_perdida: Record<string, number> } {
   const porFuente: Record<string, number> = {};
+  const fuentes_perdida: Record<string, number> = {};
   for (const [k, v] of Object.entries(props)) {
     const pref = FUENTES.perdida_prefijos.find((x) => k.startsWith(x));
     if (!pref) continue;
     const anio = parseInt(k.slice(pref.length), 10);
     if (!(anio > FUENTES.anio_corte)) continue;
     const val = num(v);
-    if (val > 0) porFuente[pref.replace(/_$/, "")] = (porFuente[pref.replace(/_$/, "")] || 0) + val;
-    if (val > 0) (porFuente as Record<string, number>)["_det_" + k] = val;
+    if (val <= 0) continue;
+    fuentes_perdida[k] = Math.round(val * 100) / 100;
+    const f = pref.replace(/_$/, "");
+    porFuente[f] = (porFuente[f] || 0) + val;
   }
-  const fuentes_perdida: Record<string, number> = {};
   let P21_pct = 0;
   for (const [k, v] of Object.entries(porFuente)) {
-    if (k.startsWith("_det_")) { fuentes_perdida[k.slice(5)] = Math.round(v * 100) / 100; continue; }
     if (k === "MODIS_fire") continue; // el fuego solo se informa
     P21_pct = Math.max(P21_pct, Math.min(100, v));
   }
+  return { P21_pct, fuentes_perdida };
+}
+
+function metricas(
+  props: Record<string, unknown>,
+  areaHa: number,
+  geometriaValida = true,
+  entorno?: { props: Record<string, unknown>; areaHa: number },
+): Metricas {
+  const p = PARAMETROS;
+  const B20 = Math.min(100, num(props[FUENTES.bosque_2020_ref]));
+  const { P21_pct, fuentes_perdida } = perdida(props);
   const P21_ha = (P21_pct / 100) * Math.max(0, areaHa);
+  const entPct = entorno ? perdida(entorno.props).P21_pct : null;
+  const entHa = entorno && entPct != null ? (entPct / 100) * entorno.areaHa : null;
   // Acuerdo entre mapas de bosque 2020
   const ref = B20 > p.umbral_presencia_pct;
   const otras = FUENTES.bosque_2020_otras.filter((c) => c in props);
@@ -102,6 +122,8 @@ function metricas(props: Record<string, unknown>, areaHa: number, geometriaValid
     B20: Math.round(B20 * 100) / 100,
     P21_pct: Math.round(P21_pct * 100) / 100,
     P21_ha: Math.round(P21_ha * 10000) / 10000,
+    P21_entorno_pct: entPct == null ? null : Math.round(entPct * 100) / 100,
+    P21_entorno_ha: entHa == null ? null : Math.round(entHa * 10000) / 10000,
     AP: null,
     AC: Math.round(AC * 100) / 100,
     CG: geometriaValida ? "valida" : "invalida",
@@ -141,6 +163,7 @@ function evaluarFinca(m: Metricas): ResultadoFinca {
     if (puntaje >= p.revisar_desde) motivos.push(`puntaje ${puntaje} ≥ ${p.revisar_desde}`);
     if (m.P21_pct > 0) motivos.push(`pérdida de cobertura arbórea posterior a 2020 en el ${m.P21_pct.toFixed(1)} % (${m.P21_ha.toFixed(2)} ha)${bosque2020 ? "" : " sin bosque JRC en 2020: verificar si es poda de sombra o renovación"}`);
     if (m.B20 >= p.revisar_bosque_pct) motivos.push(`bosque en 2020 en el ${m.B20.toFixed(0)} % de la finca${m.commodity_2020 ? " (Whisp ve cultivo en 2020: posible café bajo sombra)" : ""}`);
+    if (m.P21_pct === 0 && (m.P21_entorno_ha ?? 0) >= p.entorno_revisar_ha) motivos.push(`pérdida posterior a 2020 a menos de ${p.entorno_m} m de la finca (${(m.P21_entorno_ha ?? 0).toFixed(2)} ha): verificar que el polígono o el punto estén bien ubicados`);
     if (m.whisp_risk_pcrop === "high") motivos.push("Whisp marca riesgo alto para cultivos perennes");
     if (motivos.length) nivel = "revisar";
   }
@@ -292,6 +315,45 @@ async function llamarWhisp(fc: unknown, apiKey: string): Promise<{ features: any
   return { features, crudo: res };
 }
 
+// Geometrías solo para el análisis (el GeoJSON del paquete no cambia)
+function circulo(lng: number, lat: number, radioM: number, n = 32): number[][][] {
+  const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110540;
+  const anillo: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n;
+    anillo.push([f6(lng + (radioM * Math.cos(a)) / kx), f6(lat + (radioM * Math.sin(a)) / ky)]);
+  }
+  anillo.push(anillo[0].slice());
+  return [anillo];
+}
+function geometriasAnalisis(geometry: { type: string; coordinates: any }, areaHa: number) {
+  const p = PARAMETROS;
+  if (geometry.type === "Point") {
+    const [lng, lat] = geometry.coordinates as number[];
+    const area = Math.max(areaHa, p.area_minima_punto_ha);
+    const r = Math.sqrt((area * 1e4) / Math.PI);
+    const rE = r + p.entorno_m;
+    return {
+      analisis: { type: "Polygon", coordinates: circulo(lng, lat, r) },
+      areaAnalisisHa: area,
+      entorno: { type: "Polygon", coordinates: circulo(lng, lat, rE) },
+      areaEntornoHa: (Math.PI * rE * rE) / 1e4,
+    };
+  }
+  const anillo = (geometry.coordinates as number[][][])[0].slice(0, -1);
+  const lng0 = anillo.reduce((a, c) => a + c[0], 0) / anillo.length;
+  const lat0 = anillo.reduce((a, c) => a + c[1], 0) / anillo.length;
+  const kx = 111320 * Math.cos((lat0 * Math.PI) / 180), ky = 110540;
+  const R = Math.max(...anillo.map((c) => Math.hypot((c[0] - lng0) * kx, (c[1] - lat0) * ky)));
+  const rE = R + p.entorno_m;
+  return {
+    analisis: geometry,
+    areaAnalisisHa: areaHa,
+    entorno: { type: "Polygon", coordinates: circulo(lng0, lat0, rE) },
+    areaEntornoHa: (Math.PI * rE * rE) / 1e4,
+  };
+}
+
 function propsPorPlot(features: any[]): Map<string, Record<string, unknown>> {
   const m = new Map<string, Record<string, unknown>>();
   for (const f of features) {
@@ -361,8 +423,12 @@ Deno.serve(async (req) => {
     const geojsonSha = await sha256Hex(geojsonTexto);
 
     // ── Whisp ──
-    const validas = construidas.filter((c) => !c.errores.length);
-    const whisp = validas.length ? await llamarWhisp({ type: "FeatureCollection", features: validas.map((c) => c.feature) }, apiKey) : { features: [], crudo: null };
+    const validas = construidas.filter((c) => !c.errores.length).map((c) => ({ ...c, g: geometriasAnalisis(c.feature.geometry, c.area) }));
+    const analisis = [
+      ...validas.map((c) => ({ ...c.feature, properties: { ...c.feature.properties, plotId: c.p.id }, geometry: c.g.analisis })),
+      ...validas.map((c) => ({ ...c.feature, properties: { ...c.feature.properties, plotId: c.p.id + "|entorno" }, geometry: c.g.entorno })),
+    ];
+    const whisp = validas.length ? await llamarWhisp({ type: "FeatureCollection", features: analisis }, apiKey) : { features: [], crudo: null };
     const porPlot = propsPorPlot(whisp.features);
 
     // Peso de cada finca: kg del registro en la exportación repartidos por área
@@ -372,16 +438,19 @@ Deno.serve(async (req) => {
     for (const c of construidas) areaPorRegistro.set(c.p.registro_id, (areaPorRegistro.get(c.p.registro_id) || 0) + c.area);
 
     // Si Whisp no devolvió el identificador externo, se empareja por orden
-    const porOrden = porPlot.size === 0 && whisp.features.length === validas.length;
+    const porOrden = porPlot.size === 0 && whisp.features.length === 2 * validas.length;
     const fincas = construidas.map((c) => {
-      const props = porPlot.get(c.p.id) ?? (porOrden ? whisp.features[validas.indexOf(c)]?.properties : undefined);
+      const iv = validas.findIndex((v) => v.p.id === c.p.id);
+      const v = iv >= 0 ? validas[iv] : null;
+      const props = porPlot.get(c.p.id) ?? (porOrden && iv >= 0 ? whisp.features[iv]?.properties : undefined);
+      const propsEnt = porPlot.get(c.p.id + "|entorno") ?? (porOrden && iv >= 0 ? whisp.features[validas.length + iv]?.properties : undefined);
       let resultado: ResultadoFinca;
       if (c.errores.length || !props) {
         const m = metricas({}, c.area, false);
         resultado = evaluarFinca(m);
         resultado.motivos = [...(c.errores.length ? c.errores : ["Whisp no devolvió resultado para esta finca"]), ...resultado.motivos.filter((x) => x !== "geometría inválida")];
       } else {
-        resultado = evaluarFinca(metricas(props, c.area, true));
+        resultado = evaluarFinca(metricas(props, v!.g.areaAnalisisHa, true, propsEnt ? { props: propsEnt, areaHa: v!.g.areaEntornoHa } : undefined));
       }
       const kgReg = kgPorRegistro.get(c.p.registro_id) || 0;
       const areaReg = areaPorRegistro.get(c.p.registro_id) || 0;
@@ -411,7 +480,7 @@ Deno.serve(async (req) => {
           const nombre = normalizar(f.finca);
           etiqueta = nombre && nota.includes(nombre) ? "alerta" : "sin_alerta";
         }
-        return { ref_code: f.ref_code, finca: f.finca, georoots: etiqueta, registro_georoots: r?.verificacion_deforestacion, nota: r?.verificacion_nota ?? null, nivel: f.nivel, puntaje: f.puntaje, P21_ha: f.metricas.P21_ha, P21_pct: f.metricas.P21_pct, B20: f.metricas.B20, AC: f.metricas.AC, whisp_risk_pcrop: f.metricas.whisp_risk_pcrop, motivos: f.motivos };
+        return { ref_code: f.ref_code, finca: f.finca, georoots: etiqueta, geometria: f.geometria, registro_georoots: r?.verificacion_deforestacion, nota: r?.verificacion_nota ?? null, nivel: f.nivel, puntaje: f.puntaje, P21_ha: f.metricas.P21_ha, P21_pct: f.metricas.P21_pct, P21_entorno_ha: f.metricas.P21_entorno_ha, B20: f.metricas.B20, AC: f.metricas.AC, whisp_risk_pcrop: f.metricas.whisp_risk_pcrop, motivos: f.motivos };
       });
       const c = { alerta_bloqueado: 0, alerta_revisar: 0, alerta_despreciable: 0, sin_alerta_bloqueado: 0, sin_alerta_revisar: 0, sin_alerta_despreciable: 0 } as Record<string, number>;
       for (const f of filas) c[`${f.georoots}_${f.nivel}`]++;
@@ -425,7 +494,7 @@ Deno.serve(async (req) => {
       org_id: exp?.org_id ?? null,
       metodo_version: METODO_VERSION,
       parametros: PARAMETROS,
-      fuentes: { whisp: WHISP_URL, columnas: FUENTES, unitType: "percent", fecha_consulta: new Date().toISOString() },
+      fuentes: { whisp: WHISP_URL, columnas: FUENTES, unitType: "percent", fecha_consulta: new Date().toISOString(), analisis: `puntos como círculo del área declarada; entorno de ${PARAMETROS.entorno_m} m alrededor de cada finca` },
       geojson,
       geojson_sha256: geojsonSha,
       puntaje: total.puntaje,
