@@ -302,8 +302,13 @@ function propsPorPlot(features: any[]): Map<string, Record<string, unknown>> {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
-    const apiKey = Deno.env.get("WHISP_API_KEY");
-    if (!apiKey) return json({ error: "Falta el secreto WHISP_API_KEY en Supabase" }, 500);
+    let apiKey = (Deno.env.get("WHISP_API_KEY") ?? "").trim().replace(/^["']|["']$/g, "");
+    const enCurl = apiKey.match(/x-api-key:\s*([^\s"']+)/i);
+    if (enCurl) apiKey = enCurl[1];
+    if (!apiKey) return json({ error: "Falta el secreto WHISP_API_KEY en Supabase (Edge Functions → Secrets)." }, 500);
+    if (/\s/.test(apiKey) || /YOUR_API_KEY/i.test(apiKey)) {
+      return json({ error: "El secreto WHISP_API_KEY no tiene una clave válida: debe contener solo la clave de Whisp, sin el ejemplo curl ni espacios." }, 500);
+    }
     const auth = req.headers.get("Authorization") ?? "";
     const url = Deno.env.get("SUPABASE_URL")!;
     const usuario = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
