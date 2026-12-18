@@ -760,20 +760,114 @@ table.records tr:hover td { background: var(--accent-light); }
 }
 
 /* Responsive */
+/* Textos con <strong> dentro de avisos: que fluyan como un párrafo */
+.info-alert { display: block; }
+.map-instructions strong { display: inline; }
+.map-instructions > strong:first-child { display: block; }
+
+@media (max-width: 900px) {
+  .header-badge, #db-status { display: none; }
+}
+
 @media (max-width: 640px) {
-  .form-grid           { grid-template-columns: 1fr; }
-  .form-grid.three-col { grid-template-columns: 1fr 1fr; }
-  .qty-row             { grid-template-columns: 1fr; }
-  .signature-area      { grid-template-columns: 1fr; }
+  /* iOS hace zoom al enfocar campos con letra menor de 16px */
+  input, select, textarea, .lf input, .lf select { font-size: 16px; }
+
+  /* Encabezado compacto: logo, avatar y Salir */
+  header               { padding: 0 12px; height: 56px; }
+  .header-brand        { gap: 8px; min-width: 0; }
+  .header-logo         { width: 30px; height: 30px; flex-shrink: 0; }
+  .header-title        { font-size: 18px; }
+  .header-sub          { display: none; }
+  .header-right        { gap: 8px; flex-shrink: 0; }
+  .user-chip           { padding: 3px; border-radius: 50%; }
+  .user-chip > div:not(.user-avatar) { display: none; }
+  .btn-logout          { padding: 6px 10px; }
+  .role-banner         { padding: 6px 12px; font-size: 11px; }
+
+  /* Pestañas deslizables sin barra visible */
+  .app-nav             { padding: 0 8px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .app-nav::-webkit-scrollbar { display: none; }
+  .nav-tab             { padding: 12px 11px; font-size: 13px; flex-shrink: 0; }
+
+  /* Pasos del formulario: solo el nombre del paso activo */
+  .progress-bar-wrap   { padding: 0 8px; }
+  .step-nav-item       { justify-content: center; padding: 10px 4px; }
+  .step-nav-item:not(.active) span { display: none; }
+  .step-nav-item.active { flex: 2; }
+
   main                 { padding: 14px 12px 72px; }
+  .card-header         { padding: 14px 16px; gap: 12px; }
+  .card-header-icon    { width: 34px; height: 34px; font-size: 17px; }
+  .card-header h2      { font-size: 16px; }
   .card-body           { padding: 16px; }
-  .dash-grid           { grid-template-columns: 1fr 1fr; }
-  header               { padding: 0 14px; }
-  .header-title        { font-size: 15px; }
-  .app-nav             { padding: 0 12px; overflow-x: auto; }
-  .nav-tab             { padding: 11px 12px; font-size: 12px; }
+
+  /* Rejillas de formulario: una columna (también las de estilo en línea) */
+  .form-grid, .form-grid.three-col { grid-template-columns: 1fr !important; }
+  .form-grid .field[style*="grid-column"] { grid-column: auto !important; }
+  .qty-row             { grid-template-columns: 1fr; }
+  .signature-area      { grid-template-columns: 1fr !important; }
+  .btn-row             { gap: 10px; }
+  .btn-row .btn        { flex: 1; justify-content: center; }
+  .qty-summary         { gap: 12px; justify-content: space-around; padding: 14px 10px; }
+  .qty-stat-val        { font-size: 22px; }
+
+  /* Pestañas del mapa: deslizables en una línea */
+  #step2 .card-body > div:first-child { overflow-x: auto; scrollbar-width: none; }
+  .map-tab-btn         { white-space: nowrap; flex-shrink: 0; padding: 8px 12px !important; }
+  #map-wrap            { height: 320px; }
+  .map-zoom-ctrl button { width: 38px; height: 38px; }
+  .map-tool-btn        { padding: 9px 12px; }
+
+  /* Tarjetas de resumen más compactas */
+  .dash-grid           { grid-template-columns: 1fr 1fr !important; gap: 10px; }
+  .stat-card           { padding: 12px 14px; }
+  .stat-card-icon      { font-size: 18px; margin-bottom: 4px; }
+  .stat-card-val       { font-size: 24px; }
+  .users-grid          { grid-template-columns: 1fr; }
+
+  .records-table-head  { padding: 12px 14px; }
+  .records-table-head input { width: 100% !important; }
+  #dash-tabs           { padding: 10px 14px !important; }
+
+  /* Tablas de registros como tarjetas apiladas */
+  table.records, table.records tbody, table.records tr, table.records td { display: block; width: 100%; }
+  table.records thead  { display: none; }
+  table.records tr     { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  table.records tr:hover td { background: none; }
+  table.records td     { border: none; padding: 4px 0; text-align: right; overflow: hidden; }
+  table.records td::before { content: attr(data-label); font-family: 'DM Sans', sans-serif; float: left; margin-right: 12px; padding-top: 2px; text-align: left; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); }
+  table.records td:not([data-label])::before, table.records td[data-label=""]::before { display: none; }
+  table.records td[data-label=""] { text-align: left; padding-top: 8px; }
+  table.records td[data-label=""] > div { justify-content: flex-start; }
+  table.records td > div[style*="display:flex"] { justify-content: flex-end; }
+  table.records td[colspan] { text-align: center; }
+
+  /* Ventanas emergentes a pantalla completa */
+  .modal-backdrop      { padding: 10px; align-items: flex-end; }
+  #modal-visor         { padding: 0 !important; }
+  #modal-visor > div   { border-radius: 0 !important; min-height: 100%; }
+  #modal-visor > div > div:first-child { padding: 14px 16px !important; position: sticky; top: 0; z-index: 2; }
+  #visor-body          { padding: 16px !important; }
+  #visor-body td       { word-break: break-word; }
+
+  .toast, body > div[style*="bottom:24px"] { left: 12px !important; right: 12px !important; bottom: 12px !important; max-width: none !important; }
+
+  /* Filas de cantidades: descripción arriba, kg y ✕ abajo */
+  #products-list > div { flex-wrap: wrap; }
+  #products-list > div > div:first-child { flex: 1 1 100% !important; }
+  #products-list input { font-size: 16px !important; padding: 9px 10px !important; }
+
+  /* Declaración: cuadro más estrecho y campos que no se salen */
+  .agreement-box       { padding: 16px 12px; font-size: 13px; line-height: 1.6; }
+  .agreement-box::before { display: none; }
+  .agreement-box td    { padding: 6px 6px !important; vertical-align: top; }
+  #agr-eori            { width: 100% !important; font-size: 16px !important; }
+  .checkbox-wrap input[type=checkbox] { width: 22px; height: 22px; }
+
   .login-body          { padding: 18px 18px 16px; }
   .login-header        { padding: 28px 20px 24px; }
+  .login-title         { font-size: 30px !important; }
 }
 
 @media (max-width: 400px) {
@@ -3860,6 +3954,19 @@ function descargarCalibracion(){
   r.calibracion.filas.forEach(function(x){f.push([r.evaluacion.metodo_version||'',x.ref_code,x.finca,x.geometria||'',x.georoots,x.nota,x.nivel,x.puntaje,x.B20,x.P21_pct,x.P21_ha,x.P21_entorno_ha==null?'':x.P21_entorno_ha,x.AC,x.whisp_risk_pcrop,(x.motivos||[]).join(' | ')]);});
   var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([aCSV(f)],{type:'text/csv'}));a.download='calibracion_'+r.evaluacion.codigo+'.csv';a.click();
 }
+
+
+// ══ MÓVIL: etiquetas de columna para las tablas que se apilan como tarjetas ══
+function etiquetarTablas(root){
+  (root||document).querySelectorAll('table.records').forEach(function(t){
+    var ths=t.querySelectorAll('thead th'); if(!ths.length) return;
+    var labels=Array.prototype.map.call(ths,function(th){return th.style.display==='none'?null:th.textContent.trim();}).filter(function(x){return x!==null;});
+    t.querySelectorAll('tbody tr').forEach(function(tr){
+      Array.prototype.forEach.call(tr.children,function(td,i){ if(!td.hasAttribute('data-label')) td.setAttribute('data-label',labels[i]||''); });
+    });
+  });
+}
+new MutationObserver(function(){ etiquetarTablas(); }).observe(document.documentElement,{childList:true,subtree:true});
 
 // ══ INIT ══
 document.addEventListener('DOMContentLoaded', function() {
