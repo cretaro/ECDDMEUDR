@@ -984,6 +984,7 @@ table.records tr:hover td { background: var(--accent-light); }
     <div class="nav-tab active" id="tab-form" onclick="switchTab('form')">📝 Registrar</div>
     <div class="nav-tab hidden" id="tab-dash" onclick="switchTab('dash')">📊 Dashboard</div>
     <div class="nav-tab hidden" id="tab-exp" onclick="switchTab('exp')">📦 Exportaciones</div>
+    <div class="nav-tab hidden" id="tab-qc" onclick="switchTab('qc')">☕ Calidad</div>
     <div class="nav-tab hidden" id="tab-users" onclick="switchTab('users')">👥 Usuarios</div>
     <div class="nav-tab hidden" id="tab-settings" onclick="switchTab('settings')">⚙️ Config</div>
   </div>
@@ -1406,6 +1407,38 @@ table.records tr:hover td { background: var(--accent-light); }
     </main>
   </div>
 
+  <!-- CALIDAD (módulo por suscripción; lógica en qc.js) -->
+  <div id="qcView" class="view-container">
+    <main>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:10px">
+        <div><h2 style="font-family:'Playfair Display',serif;font-size:20px">Control de Calidad</h2><p style="color:var(--ink3);font-size:13px">Muestras de café con análisis físico, catación y reporte</p></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-secondary" onclick="qcAbrirConfig()">🖋️ Datos del reporte</button>
+          <button class="btn btn-secondary" onclick="qcExportarCSV()">⬇ CSV</button>
+          <button class="btn btn-primary" onclick="qcNueva()">＋ Nueva muestra</button>
+        </div>
+      </div>
+      <div id="qc-aviso" role="alert" style="display:none;background:#fff4e0;border-left:4px solid #c08a1a;padding:10px 14px;border-radius:6px;margin-bottom:14px;font-size:13px"></div>
+      <div class="dash-grid" id="qc-stats"></div>
+      <div class="section-card" id="qc-config" style="margin-bottom:16px"></div>
+      <div class="section-card" id="qc-form" style="margin-bottom:16px"></div>
+      <div class="section-card" id="qc-detalle" style="margin-bottom:16px"></div>
+      <div class="records-table-wrap">
+        <div class="records-table-head">
+          <h3>Muestras</h3>
+          <input type="text" id="qc-buscar" style="width:200px;font-size:13px;padding:6px 11px" placeholder="🔍 Código, proveedor, finca..." oninput="qcQuery=this.value;qcPintarLista()">
+        </div>
+        <div id="qc-filtros" style="display:flex;gap:6px;padding:10px 20px;border-bottom:1px solid var(--border);flex-wrap:wrap"></div>
+        <div style="overflow-x:auto">
+          <table class="records">
+            <thead><tr><th>Código</th><th>Proveedor</th><th>Variedad y proceso</th><th>Análisis</th><th>Puntaje</th><th>Lote / registro</th><th>Estado</th><th></th></tr></thead>
+            <tbody id="qc-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
   <!-- USERS -->
   <div id="usersView" class="view-container">
     <main>
@@ -1455,6 +1488,7 @@ table.records tr:hover td { background: var(--accent-light); }
   </div>
 </div>
 
+<script src="qc.js"></script>
 <script>
 
 // ══ SUPABASE LAZY INIT (hoisted) ══
@@ -1680,7 +1714,7 @@ async function guardarNuevaClave(){
 
 async function doLogout(){
   try{ const db=getSupa(); if(db) await db.auth.signOut(); }catch(e){}
-  currentUser=null; records=[]; dashAll=[]; users=[]; expAll=[]; expRegs=[]; expLotes=[]; expMap={}; expPorRegistro={}; expSel=null; evPorExp={}; paqPorExp={};
+  currentUser=null; records=[]; dashAll=[]; users=[]; expAll=[]; expRegs=[]; expLotes=[]; expMap={}; expPorRegistro={}; expSel=null; evPorExp={}; paqPorExp={}; qcReiniciar();
   document.getElementById('appShell').style.display='none';
   document.getElementById('loginScreen').style.display='flex';
   document.getElementById('li-user').value='';
@@ -1707,6 +1741,7 @@ function applyRoleUI(){
   document.getElementById('tab-users').classList.toggle('hidden',u.role==='proveedor');
   document.getElementById('tab-exp').classList.toggle('hidden',u.role==='proveedor');
   document.getElementById('tab-settings').classList.toggle('hidden',u.role!=='super');
+  cargarModulos(); // muestra la pestaña Calidad si la empresa tiene el módulo
   // readonly mode for admin
   const ro=false; // el administrador de empresa también puede registrar
   document.getElementById('ro-notice').classList.toggle('show',ro);
@@ -1721,7 +1756,7 @@ function applyRoleUI(){
 }
 
 // ══ TAB SWITCHING ══
-const VIEWS={form:'formView',dash:'dashView',exp:'expView',users:'usersView',settings:'settingsView'};
+const VIEWS={form:'formView',dash:'dashView',exp:'expView',qc:'qcView',users:'usersView',settings:'settingsView'};
 function switchTab(t){
   Object.entries(VIEWS).forEach(([k,v])=>{
     document.getElementById(v).classList.toggle('active',k===t);
@@ -1730,6 +1765,7 @@ function switchTab(t){
   });
   if(t==='dash')refreshDashboard();
   if(t==='exp')renderExportaciones();
+  if(t==='qc')renderCalidad();
   if(t==='users')renderUsersGrid();
   if(t==='settings')renderEmpresas();
   if(t==='form'&&mapState.initialized)setTimeout(renderMap,80);
@@ -1859,6 +1895,7 @@ async function renderEmpresas(){
       '<button class="btn btn-secondary" onclick="toggleEmpresa(\''+x.id+'\','+(!x.activa)+')">'+(x.activa?'Desactivar':'Activar')+'</button></div></div>'+
       '<div style="margin-top:10px;font-size:12px;color:var(--ink3);display:flex;gap:6px;align-items:center;flex-wrap:wrap">Sigla para el Código de Exportación: <input id="sigla-'+x.id+'" maxlength="3" value="'+escH(x.sigla||'')+'" placeholder="ABC" style="width:70px;font-family:\'DM Mono\',monospace;text-transform:uppercase;padding:4px 8px"'+(x.sigla?' disabled title="La sigla no se cambia porque ya forma parte de los códigos emitidos"':'')+'>'+(x.sigla?'':'<button class="btn-sm primary" onclick="guardarSigla(\''+x.id+'\')">Guardar</button>')+'</div>'+
       '<div style="margin-top:10px;font-size:12px;color:var(--ink3)">Código de proveedores: <code style="font-family:\'DM Mono\',monospace;font-size:14px;color:var(--ink);letter-spacing:1px">'+escH(x.codigo_proveedor)+'</code></div>'+
+      qcFilaSuscripcion(x.id)+
       '</div></div>';
   }).join('');
 }
@@ -3473,6 +3510,7 @@ function verExportacion(id){
   h+='<h3 style="font-size:14px;margin:22px 0 8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">Evaluación de riesgo de deforestación'+
     (!cerrada?'<button class="btn btn-secondary" id="btn-evaluar" onclick="evaluarRiesgo()"'+(t.n?'':' disabled title="Agregue al menos un lote ICO"')+'>🛰️ Evaluar riesgo</button>':'')+'</h3>'+
     '<div id="ev-panel" style="margin-bottom:8px"><div style="font-size:12px;color:var(--ink3)">Cargando…</div></div>';
+  h+='<div id="exp-calidad"></div>';
   h+='<h3 style="font-size:14px;margin:22px 0 8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">Paquete para el importador'+
     (e.estado!=='anulada'?'<button class="btn btn-primary" id="btn-paquete" onclick="generarPaquete()"'+(t.n?'':' disabled title="Agregue al menos un lote ICO"')+'>📦 Generar paquete</button>':'')+'</h3>'+
     '<div style="font-size:12px;color:var(--ink3);margin-bottom:8px">Requiere la última evaluación de riesgo aprobada y vigente. ZIP con manifiesto y hashes SHA-256, resumen PDF de la DDS, datos para TRACES en JSON, GeoJSON evaluado, evaluación de riesgo (PDF y CSV), trazabilidad en CSV y documentos firmados. Cada generación queda guardada como una versión nueva.</div>'+
@@ -3481,6 +3519,7 @@ function verExportacion(id){
   card.innerHTML=h; card.classList.add('visible');
   cargarPaquetes(e.id);
   cargarEvaluacion(e.id);
+  qcPintarExportacion(e.id);
   sugerirKgLote();
   pintarListaExportaciones();
   card.scrollIntoView({behavior:'smooth',block:'start'});
@@ -3719,6 +3758,8 @@ async function generarPaquete(){
     var evc=await getSupa().from('evaluaciones_riesgo').select('*').eq('id',ev.id).single();
     if(evc.error) throw evc.error; ev=evc.data;
     var d=await datosPaquete(e), rev=revisarPaquete(d);
+    var muestrasQC=await qcMuestrasExportacion(e,d.lotes);
+    rev.avisos=rev.avisos.concat(qcAvisosPaquete(muestrasQC));
     if(rev.bloqueos.length){mostrarRevisionPaquete(rev);showToast('El paquete tiene bloqueos: revíselos','error');return;}
     if(rev.avisos.length&&!confirm('El paquete tiene '+rev.avisos.length+' aviso(s):\n\n• '+rev.avisos.slice(0,12).join('\n• ')+(rev.avisos.length>12?'\n…':'')+'\n\n¿Generarlo de todos modos?')) return;
     var db=getSupa();
@@ -3744,6 +3785,8 @@ async function generarPaquete(){
       var dl=await db.storage.from(BUCKET).download(r.archivo_path);
       if(dl.error||!dl.data){rev.avisos.push('No se pudo descargar el documento firmado de '+r.ref_code+'.');continue;}
       archivos.push({nombre:'07_evidencias/'+r.ref_code+'_'+nombreArchivo(r.archivo_nombre||'documento'),datos:await dl.data.arrayBuffer(),tipo:dl.data.type});}
+    var calidad=await qcArchivosPaquete(d,muestrasQC);
+    archivos=archivos.concat(calidad.archivos);
     var lista=[];
     for(var k=0;k<archivos.length;k++){var a=archivos[k];var bytes=typeof a.datos==='string'?new TextEncoder().encode(a.datos):new Uint8Array(a.datos);
       lista.push({archivo:a.nombre,bytes:bytes.byteLength,sha256:await sha256Hex(bytes)});a.bytes=bytes;}
@@ -3753,6 +3796,7 @@ async function generarPaquete(){
       registros_cddm:d.regs.map(function(r){return r.ref_code;}),
       evaluacion_riesgo:{id:ev.id,codigo:ev.codigo,metodo:ev.metodo_version,puntaje:+ev.puntaje,nivel:ev.nivel,aprobada_en:ev.aprobada_en,geojson_sha256:ev.geojson_sha256},
       avisos:rev.avisos,archivos:lista.map(function(x){x.evaluacion=ev.codigo;return x;})};
+    if(calidad.resumen.length) manifiesto.muestras_calidad=calidad.resumen;
     var zip=new JSZip(), carpeta=zip.folder(base);
     carpeta.file('00_manifiesto.json',JSON.stringify(manifiesto,null,2));
     archivos.forEach(function(a){carpeta.file(a.nombre,a.bytes);});
