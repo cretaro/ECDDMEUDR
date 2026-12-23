@@ -1,11 +1,13 @@
 // ══ MÓDULO DE CALIDAD (QC) ══
 // Módulo aparte de EUDR: se activa por empresa en Config (tabla empresa_modulos).
-// Muestras con código único QC-CSU-2612-0042-d, análisis físico, cataciones SCA,
+// Mesas de cata con una o varias muestras (código único QC-CSU-2612-0042-d), análisis físico,
+// cataciones SCA con guardado automático,
 // reporte PDF por muestra y certificados de calidad en el paquete del importador.
 // Usa los ayudantes de index.html: getSupa, currentUser, escH, showToast, paqLibs, aCSV...
 
 var qcModulos={}, qcMuestras=[], qcCatas=[], qcRegs=[], qcLotes=[], qcExps={}, qcEmpresas=[], qcConfigs={};
-var qcSel=null, qcEditando=null, qcCataEditando=null, qcFiltro='all', qcQuery='';
+var qcMesas=[], qcMesaMuestras=[], qcMesaSel=null, qcMuestraMesa=null, qcVista='mesas';
+var qcSel=null, qcEditando=null, qcFiltro='all', qcQuery='';
 
 var QC_ESTADOS={recibida:'📥 Recibida',en_analisis:'🔬 En análisis',aprobada:'✅ Aprobada',rechazada:'⛔ Rechazada'};
 var QC_TIPOS={oferta:'Oferta',preembarque:'Preembarque',embarque:'Embarque',llegada:'Llegada',interna:'Control interno'};
@@ -44,10 +46,12 @@ async function cargarModulos(){
 }
 function qcReiniciar(){
   qcModulos={};qcMuestras=[];qcCatas=[];qcRegs=[];qcLotes=[];qcExps={};qcEmpresas=[];qcConfigs={};
-  qcSel=null;qcEditando=null;qcCataEditando=null;qcQuery='';qcFiltro='all';
+  Object.values(qcHojas).forEach(function(h){clearTimeout(h.timer);});qcHojas={};qcCatador='';
+  qcMesas=[];qcMesaMuestras=[];qcMesaSel=null;qcMuestraMesa=null;qcVista='mesas';
+  qcSel=null;qcEditando=null;qcQuery='';qcFiltro='all';
   qcEl('tab-qc').classList.add('hidden');
-  ['qc-form','qc-detalle','qc-config'].forEach(function(id){qcEl(id).innerHTML='';qcEl(id).classList.remove('visible');});
-  qcEl('qc-tbody').innerHTML='';qcEl('qc-stats').innerHTML='';qcEl('qc-buscar').value='';
+  ['qc-form','qc-detalle','qc-config','qc-mesa','qc-mesa-form'].forEach(function(id){qcEl(id).innerHTML='';qcEl(id).classList.remove('visible');});
+  qcEl('qc-tbody').innerHTML='';qcEl('qc-mesas-tbody').innerHTML='';qcEl('qc-stats').innerHTML='';qcEl('qc-buscar').value='';
 }
 // Fila de Config (solo super): activar y poner vencimiento
 function qcFilaSuscripcion(empresaId){
@@ -77,14 +81,18 @@ async function renderCalidad(){
     db.from('exportacion_lotes').select('id,exportacion_id,registro_id,org_id,marca_ico'),
     db.from('exportaciones').select('id,codigo'),
     db.from('empresas').select('*').order('nombre'),
-    db.from('qc_config').select('*')
+    db.from('qc_config').select('*'),
+    db.from('qc_mesas').select('*').order('created_at',{ascending:false}),
+    db.from('qc_mesa_muestras').select('*').order('posicion')
   ]);
   var err=q.map(function(r){return r.error;}).filter(Boolean)[0];
   if(err){av.textContent='No se pudieron cargar las muestras: '+err.message;av.style.display='block';return;}
   qcMuestras=q[0].data||[];qcCatas=q[1].data||[];qcRegs=q[2].data||[];qcLotes=q[3].data||[];
   qcExps={};(q[4].data||[]).forEach(function(e){qcExps[e.id]=e;});
   qcEmpresas=q[5].data||[];qcConfigs={};(q[6].data||[]).forEach(function(c){qcConfigs[c.org_id]=c;});
-  qcPintarLista();
+  qcMesas=q[7].data||[];qcMesaMuestras=q[8].data||[];
+  qcPintarLista();qcPintarMesas();qcPintarSecciones();
+  if(qcMesaSel){if(qcMesa(qcMesaSel)){qcCargarHojas(qcMesaSel);qcPintarMesa();}else qcSalirMesa();}
   if(qcSel){if(qcMuestra(qcSel)) qcPintarDetalle(); else qcCerrarDetalle();}
 }
 function qcMuestra(id){return qcMuestras.find(function(m){return m.id===id;});}
@@ -95,6 +103,16 @@ function qcVinculo(m){
   var l=qcLotes.find(function(x){return x.id===m.lote_id;}), r=qcRegs.find(function(x){return x.id===m.registro_id;});
   return {lote:l||null,registro:r||null,exportacion:l?qcExps[l.exportacion_id]||null:null};
 }
+
+// Dentro de una mesa se ocultan las listas para dejar solo la evaluación
+function qcPintarSecciones(){
+  var m=!!qcMesaSel;
+  ['qc-stats','qc-secciones','qc-cabecera'].forEach(function(id){qcEl(id).style.display=m?'none':'';});
+  qcEl('qc-lista-mesas').style.display=!m&&qcVista==='mesas'?'':'none';
+  qcEl('qc-lista-muestras').style.display=!m&&qcVista==='muestras'?'':'none';
+  ['mesas','muestras'].forEach(function(v){var b=qcEl('qc-ver-'+v),on=qcVista===v;b.classList.toggle('active',on);b.setAttribute('aria-pressed',on);});
+}
+function qcVer(v){qcVista=v;if(v==='mesas') qcCerrarDetalle();qcPintarSecciones();}
 
 // ── Lista ──
 function qcPintarLista(){
@@ -116,7 +134,7 @@ function qcPintarLista(){
       '<td style="font-size:12px">'+qcFecha(m.fecha_analisis)+'</td><td><strong>'+qcNum(m.puntaje,2)+'</strong></td>'+
       '<td style="font-size:12px">'+(v.lote?escH(v.lote.marca_ico):v.registro?escH(v.registro.ref_code):'—')+'</td>'+
       '<td style="font-size:12px;white-space:nowrap">'+QC_ESTADOS[m.estado]+'</td><td><button class="btn-sm primary" onclick="qcAbrir(\''+m.id+'\')">Abrir</button></td></tr>';
-  }).join(''):'<tr><td colspan="8" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">'+(qcMuestras.length?'Sin resultados.':'Aún no hay muestras. Registre la primera con «Nueva muestra».')+'</td></tr>';
+  }).join(''):'<tr><td colspan="8" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">'+(qcMuestras.length?'Sin resultados.':'Aún no hay muestras. Se crean dentro de una mesa de cata.')+'</td></tr>';
 }
 function qcFiltradas(){
   var q=qcQuery.toLowerCase();
@@ -143,19 +161,17 @@ function qcCampoHTML(c,v){
     ?'<select id="'+id+'">'+Object.keys(c[3]).map(function(k){return '<option value="'+k+'"'+(k===val?' selected':'')+'>'+escH(c[3][k])+'</option>';}).join('')+'</select>'
     :'<input id="'+id+'" type="'+c[2]+'"'+(c[2]==='number'?' step="any" min="0" oninput="qcRecalcular()"':'')+' value="'+escH(val)+'" placeholder="'+escH(c[3]||'')+'">')+'</div>';
 }
-function qcNueva(m){
-  var orgs=qcOrgsActivas(), card=qcEl('qc-form');
-  qcEditando=m||null;
-  var d=m||{tipo:'oferta',pais:'Colombia',moneda:'COP',fecha_recepcion:qcHoy(),org_id:currentUser.role==='super'?(orgs[0]||{}).id:currentUser.org_id};
-  card.innerHTML='<div class="card-header"><div class="card-header-icon">☕</div><div><h2>'+(m?'Editar '+escH(m.codigo):'Nueva muestra')+'</h2><p>'+(m?'El código no cambia':'El código único se genera al guardarla')+'</p></div></div><div class="card-body">'+
-    (!m&&currentUser.role==='super'?'<div class="field" style="margin-bottom:16px"><label for="qc-f-org">Empresa</label><select id="qc-f-org" onchange="qcPintarVinculos(this.value)">'+orgs.map(function(e){return '<option value="'+e.id+'">'+escH(e.nombre)+(e.sigla?'':' — sin sigla')+'</option>';}).join('')+'</select></div>':'')+
+function qcEditar(m){
+  var card=qcEl('qc-form'), d=m;
+  qcEditando=m;
+  card.innerHTML='<div class="card-header"><div class="card-header-icon">☕</div><div><h2>Editar '+escH(m.codigo)+'</h2><p>El código no cambia</p></div></div><div class="card-body">'+
     QC_SECCIONES.map(function(s){
       return '<h3 style="font-size:14px;margin:18px 0 8px">'+escH(s[0])+'</h3><div class="form-grid" style="grid-template-columns:repeat(auto-fill,minmax('+(s[0].indexOf('Granul')===0?110:180)+'px,1fr))">'+s[1].map(function(c){return qcCampoHTML(c,d[c[0]]);}).join('')+'</div>'+
         (s[0].indexOf('Granul')===0?'<div id="qc-suma-mallas" style="font-size:12px;color:var(--ink3);margin-top:6px"></div>':'');}).join('')+
     '<h3 style="font-size:14px;margin:18px 0 8px">Trazabilidad</h3><div class="form-grid"><div class="field"><label for="qc-f-registro_id">Registro CDDM</label><select id="qc-f-registro_id" onchange="qcAutocompletar()"></select></div>'+
     '<div class="field"><label for="qc-f-lote_id">Lote ICO</label><select id="qc-f-lote_id"></select></div></div>'+
     '<div class="field" style="margin-top:16px"><label for="qc-f-notas">Notas internas (no salen en el reporte)</label><input type="text" id="qc-f-notas" value="'+escH(d.notas||'')+'"></div>'+
-    '<div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap"><button class="btn btn-primary" id="qc-guardar" onclick="qcGuardar()">'+(m?'Guardar cambios':'Crear muestra')+'</button><button class="btn btn-secondary" onclick="qcCerrarForm()">Cancelar</button></div></div>';
+    '<div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap"><button class="btn btn-primary" id="qc-guardar" onclick="qcGuardar()">Guardar cambios</button><button class="btn btn-secondary" onclick="qcCerrarForm()">Cancelar</button></div></div>';
   card.classList.add('visible');
   qcPintarVinculos(d.org_id,d); qcRecalcular();
   card.scrollIntoView({behavior:'smooth',block:'start'});
@@ -192,24 +208,22 @@ function qcLeerForm(){
   return d;
 }
 async function qcGuardar(){
-  var d=qcLeerForm(), db=getSupa(), b=qcEl('qc-guardar'), ed=qcEditando;
+  var d=qcLeerForm(), b=qcEl('qc-guardar');
   if(!d.proveedor){showToast('Indique el proveedor','error');return;}
   if(!d.pais) d.pais='Colombia';
-  var org=currentUser.role==='super'?(ed?ed.org_id:qcEl('qc-f-org').value):currentUser.org_id;
   b.disabled=true;
   try{
-    var r=ed?await db.from('qc_muestras').update(d).eq('id',ed.id).select():await db.rpc('crear_muestra_qc',{p_org:org,p_datos:d});
+    var r=await getSupa().from('qc_muestras').update(d).eq('id',qcEditando.id).select();
     if(r.error) throw r.error;
-    if(ed&&!(r.data||[]).length) throw new Error('No tiene permiso para editar esta muestra');
-    if(!ed) qcSel=r.data.id;
-    showToast(ed?'Muestra actualizada':'Muestra creada: '+r.data.codigo);
-    qcCerrarForm(); await renderCalidad();
+    if(!r.data.length) throw new Error('No tiene permiso para editar esta muestra');
+    showToast('Muestra actualizada'); qcCerrarForm(); await renderCalidad();
   }catch(e){qcError(e);b.disabled=false;}
 }
 
 // ── Sensorial ──
-// Promedia los atributos y reúne el perfil de todas las cataciones de una muestra
+// Promedia los atributos y reúne el perfil de las cataciones completas de una muestra
 function qcResumenSensorial(catas){
+  catas=catas.filter(function(c){return c.puntaje!=null;});
   if(!catas.length) return {n:0,atributos:{},perfil:'',taza:'',descriptores:[],descuento:0};
   var a={}, unicos=function(l){var v={};return l.filter(function(x){var k=String(x||'').trim().toLowerCase();if(!k||v[k]) return false;v[k]=1;return true;});};
   QC_ATRIBUTOS.forEach(function(t){a[t[0]]=catas.reduce(function(s,c){return s+ +c[t[0]];},0)/catas.length;});
@@ -269,7 +283,7 @@ function qcRueda(descriptores){
 }
 
 // ── Detalle ──
-function qcAbrir(id){qcSel=id;qcCataEditando=null;qcCerrarForm();qcPintarDetalle();qcPintarLista();qcEl('qc-detalle').scrollIntoView({behavior:'smooth',block:'start'});}
+function qcAbrir(id){qcSel=id;qcVista='muestras';qcPintarSecciones();qcCerrarForm();qcPintarDetalle();qcPintarLista();qcEl('qc-detalle').scrollIntoView({behavior:'smooth',block:'start'});}
 function qcCerrarDetalle(){qcSel=null;qcEl('qc-detalle').innerHTML='';qcEl('qc-detalle').classList.remove('visible');qcPintarLista();}
 function qcPintarDetalle(){
   var m=qcMuestra(qcSel), card=qcEl('qc-detalle'); if(!m) return;
@@ -282,7 +296,7 @@ function qcPintarDetalle(){
     '<div style="font-family:\'DM Mono\',monospace;font-size:20px;letter-spacing:1px">'+escH(m.codigo)+'</div><p>'+escH(qcEmpresa(m.org_id).nombre||'')+' · '+QC_ESTADOS[m.estado]+(m.puntaje!=null?' · '+qcNum(m.puntaje,2)+' puntos':'')+'</p></div></div>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary" id="qc-btn-pdf" onclick="qcDescargarReporte()">📄 Reporte PDF</button>'+
     '<button class="btn btn-secondary" onclick="copiarTexto(\''+escH(m.codigo)+'\')">📋 Copiar código</button>'+
-    (cerrada?'':'<button class="btn btn-secondary" onclick="qcNueva(qcMuestra(qcSel))">✏️ Editar</button>')+
+    (cerrada?'':'<button class="btn btn-secondary" onclick="qcEditar(qcMuestra(qcSel))">✏️ Editar</button>')+
     '<button class="btn btn-secondary" aria-label="Cerrar" onclick="qcCerrarDetalle()">✕</button></div></div><div class="card-body">';
   h+=grid(dato('Su referencia',m.ref_externa)+dato('Tipo',QC_TIPOS[m.tipo])+dato('Proveedor',m.proveedor)+dato('Productor',m.productor)+dato('Finca',m.finca)+dato('Municipio',[m.municipio,m.departamento].filter(Boolean).join(', '))+
     dato('Altitud',m.altitud_msnm?m.altitud_msnm+' msnm':null)+dato('Variedad',m.variedad)+dato('Proceso',m.proceso)+dato('Análisis',qcFecha(m.fecha_analisis))+dato('Disponible CPS',u(m.kg_cps,'kg'))+dato('Disponible excelso',u(m.kg_exc,'kg'))+dato('Precio (interno)',m.precio_kg==null?null:qcNum(m.precio_kg)+' '+m.moneda+'/kg')+dato('Resultado comercial',QC_CONCEPTOS[m.concepto||''].replace(/—/g,'').trim()));
@@ -293,17 +307,18 @@ function qcPintarDetalle(){
   }
   h+=h3('Análisis sensorial');
   if(s.n) h+='<div style="font-size:13px;margin-bottom:10px">'+escH(s.perfil)+(s.perfil?'. ':'')+'<strong>Taza: '+escH(s.taza)+'</strong></div><div id="qc-graficas" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px"></div>';
-  h+=cs.length?'<div style="overflow-x:auto"><table class="records"><thead><tr><th>Catador</th><th>Fecha</th><th>Puntaje</th><th>Taza</th><th>Perfil</th><th></th></tr></thead><tbody>'+cs.map(function(c){
-      return '<tr><td><strong>'+escH(c.catador)+'</strong></td><td style="font-size:12px">'+qcFecha(c.fecha)+'</td><td><strong>'+qcNum(c.puntaje,2)+'</strong></td><td>'+escH(c.taza)+'</td><td style="font-size:12px">'+escH(c.perfil||'—')+'</td><td style="white-space:nowrap">'+(cerrada?'':'<button class="btn-sm" onclick="qcFormCata(\''+c.id+'\')">Editar</button> <button class="btn-sm danger" onclick="qcBorrarCata(\''+c.id+'\')">Quitar</button>')+'</td></tr>';}).join('')+'</tbody></table></div>'
+  h+=cs.length?'<div style="overflow-x:auto"><table class="records"><thead><tr><th>Catador</th><th>Mesa</th><th>Fecha</th><th>Puntaje</th><th>Taza</th><th>Perfil</th></tr></thead><tbody>'+cs.map(function(c){
+      return '<tr><td><strong>'+escH(c.catador)+'</strong></td><td style="font-size:12px">'+escH((qcMesa(c.mesa_id)||{}).nombre||'—')+'</td><td style="font-size:12px">'+qcFecha(c.fecha)+'</td><td>'+(c.puntaje==null?'Incompleta':'<strong>'+qcNum(c.puntaje,2)+'</strong>')+'</td><td>'+escH(c.taza)+'</td><td style="font-size:12px">'+escH(c.perfil||'—')+'</td></tr>';}).join('')+'</tbody></table></div>'
     :'<div style="font-size:13px;color:var(--ink3)">Sin cataciones todavía.</div>';
-  if(!cerrada) h+='<div id="qc-cata" style="margin-top:12px"><button class="btn btn-secondary" onclick="qcFormCata()">＋ Agregar catación</button></div>';
+  var mesas=qcMesaMuestras.filter(function(x){return x.muestra_id===m.id;}).map(function(x){return qcMesa(x.mesa_id);}).filter(Boolean);
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">'+mesas.map(function(x){return '<button class="btn-sm primary" onclick="qcAbrirMesa(\''+x.id+'\',\''+m.id+'\')">☕ '+(x.estado==='abierta'&&!cerrada?'Catar en ':'Ver ')+escH(x.nombre)+'</button>';}).join('')+'</div>';
   h+=h3('Trazabilidad')+'<div class="form-grid" style="align-items:end"><div class="field"><label for="qc-v-reg">Registro CDDM</label><select id="qc-v-reg"'+(v.lote?' disabled title="Lo define el lote ICO"':'')+'>'+qcOpcionesRegistro(m.org_id,m.registro_id)+'</select></div>'+
     '<div class="field"><label for="qc-v-lote">Lote ICO</label><select id="qc-v-lote">'+qcOpcionesLote(m.org_id,m.lote_id)+'</select></div><div><button class="btn btn-secondary" onclick="qcVincular()">Guardar vínculo</button></div></div>'+
     '<div style="font-size:12px;color:var(--ink3);margin-top:6px">'+(v.exportacion?'Va en la exportación <strong>'+escH(v.exportacion.codigo)+'</strong>. ':'')+'Las muestras aprobadas y vinculadas entran con su reporte en el paquete del importador.</div>';
   if(m.notas) h+=h3('Notas internas')+'<div style="font-size:13px">'+escH(m.notas)+'</div>';
   h+='<div style="border-top:1px solid var(--border);margin-top:20px;padding-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+(cerrada
     ?'<span style="font-size:13px">'+QC_ESTADOS[m.estado]+' el '+new Date(m.cerrada_en).toLocaleDateString('es-CO')+(m.cierre_nota?' · '+escH(m.cierre_nota):'')+'</span><button class="btn btn-secondary" onclick="qcEstado(\'reabrir\')">🔓 Reabrir</button>'
-    :'<button class="btn btn-primary" onclick="qcEstado(\'aprobada\')"'+(cs.length?'':' disabled title="Registre al menos una catación"')+'>✔ Aprobar muestra</button><button class="btn btn-secondary" onclick="qcEstado(\'rechazada\')">⛔ Rechazar</button><button class="btn btn-secondary" onclick="qcEliminar()">🗑 Eliminar</button>')+'</div></div>';
+    :'<button class="btn btn-primary" onclick="qcEstado(\'aprobada\')"'+(m.puntaje!=null?'':' disabled title="Complete al menos una catación"')+'>✔ Aprobar muestra</button><button class="btn btn-secondary" onclick="qcEstado(\'rechazada\')">⛔ Rechazar</button><button class="btn btn-secondary" onclick="qcEliminar()">🗑 Eliminar</button>')+'</div></div>';
   card.innerHTML=h; card.classList.add('visible');
   if(s.descriptores.length){
     var w=qcRueda(s.descriptores);w.style.cssText='width:230px;max-width:100%;height:auto';w.setAttribute('role','img');w.setAttribute('aria-label','Perfil: '+s.descriptores.join(', '));qcEl('qc-graficas').appendChild(w);
@@ -327,42 +342,280 @@ async function qcVincular(){
   await qcAccion(getSupa().from('qc_muestras').update({registro_id:qcEl('qc-v-reg').value||null,lote_id:qcEl('qc-v-lote').value||null}).eq('id',qcSel).select(),'Vínculo guardado');
 }
 
-// ── Catación ──
-function qcFormCata(id){
-  var c=qcCatas.find(function(x){return x.id===id;}), d=c||{catador:(qcConfigs[qcMuestra(qcSel).org_id]||{}).firmante||currentUser.name,fecha:qcHoy(),taza:'Limpia',descuento:0,uniformidad:10,dulzor:10,taza_limpia:10};
-  qcCataEditando=c||null;
-  var campo=function(k,l,tipo,extra){return '<div class="field"><label for="qc-c-'+k+'">'+l+'</label><input id="qc-c-'+k+'" type="'+tipo+'" value="'+escH(d[k]==null?'':d[k])+'" '+(extra||'')+'></div>';};
-  qcEl('qc-cata').innerHTML='<div style="border:1.5px solid var(--border);border-radius:var(--r2);padding:16px;background:#fff"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong>'+(c?'Editar catación':'Nueva catación')+'</strong><span style="font-size:20px;font-weight:700;color:var(--accent)" id="qc-c-total" aria-live="polite"></span></div>'+
-    '<div class="form-grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr))">'+campo('catador','Catador','text')+campo('fecha','Fecha','date')+
-    QC_ATRIBUTOS.map(function(a){return campo(a[0],a[1],'number','min="0" max="10" step="0.25" oninput="qcTotalCata()"');}).join('')+
-    campo('descuento','Descuento por defectos','number','min="0" max="40" step="1" oninput="qcTotalCata()" title="Tazas con defecto × intensidad (2 leve, 4 grave)"')+
-    campo('taza','Taza','text','list="qc-tazas"')+'</div><datalist id="qc-tazas">'+QC_TAZAS.map(function(t){return '<option value="'+t+'">';}).join('')+'</datalist>'+
-    '<div class="field" style="margin-top:12px"><label for="qc-c-perfil">Perfil</label><input id="qc-c-perfil" type="text" value="'+escH(d.perfil||'')+'" placeholder="Caramelo, miel, avellana, acidez media, cuerpo sedoso" onchange="qcSugerirDescriptores()"></div>'+
-    '<div class="field" style="margin-top:12px"><label for="qc-c-descriptores">Descriptores para la rueda (hasta 6, separados por coma)</label><input id="qc-c-descriptores" type="text" value="'+escH((d.descriptores||[]).join(', '))+'"></div>'+
-    '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-primary" id="qc-c-guardar" onclick="qcGuardarCata()">Guardar catación</button><button class="btn btn-secondary" onclick="qcPintarDetalle()">Cancelar</button></div></div>';
-  qcTotalCata();
+// ── Mesas de cata ──
+// Flujo: crear mesa -> agregar una o varias muestras -> evaluarlas a la vez.
+// Cada hoja (mesa + muestra + catador) vive en qcHojas mientras se evalúa. Al escribir se guarda
+// enseguida en este equipo (localStorage) y un momento después en la base de datos, así que cambiar
+// de muestra, recargar la página o quedarse sin internet no borra nada.
+var qcHojas={}, qcCatador='';
+var QC_DE_DOS={uniformidad:1,dulzor:1,taza_limpia:1};      // 2 puntos por taza, 5 tazas
+
+function qcMesa(id){return qcMesas.find(function(x){return x.id===id;});}
+function qcMuestrasDeMesa(id){
+  return qcMesaMuestras.filter(function(x){return x.mesa_id===id;}).sort(function(a,b){return a.posicion-b.posicion;}).map(function(x){return qcMuestra(x.muestra_id);}).filter(Boolean);
 }
-function qcTotalCata(){
-  var v=QC_ATRIBUTOS.map(function(a){return parseFloat(qcEl('qc-c-'+a[0]).value);}), falta=v.some(function(x){return !isFinite(x);});
-  qcEl('qc-c-total').textContent=falta?'—':qcNum(v.reduce(function(s,x){return s+x;},0)-(parseFloat(qcEl('qc-c-descuento').value)||0),2)+' puntos';
+function qcNombreMuestra(m){return m.ref_externa||m.codigo;}
+
+function qcPintarMesas(){
+  var q=qcQuery.toLowerCase();
+  var list=qcMesas.filter(function(x){return !q||[x.codigo,x.nombre].concat(qcMuestrasDeMesa(x.id).map(function(m){return m.codigo+' '+(m.ref_externa||'')+' '+m.proveedor;})).some(function(v){return v.toLowerCase().includes(q);});});
+  qcEl('qc-mesas-tbody').innerHTML=list.length?list.map(function(x){
+    var ms=qcMuestrasDeMesa(x.id), listas=ms.filter(function(m){return qcCatas.some(function(c){return c.mesa_id===x.id&&c.muestra_id===m.id&&c.puntaje!=null;});}).length;
+    return '<tr><td style="font-family:\'DM Mono\',monospace;font-size:12px;color:var(--accent);white-space:nowrap">'+escH(x.codigo)+'</td><td><strong>'+escH(x.nombre)+'</strong>'+(currentUser.role==='super'?'<div style="font-size:11px;color:var(--ink3)">'+escH(qcEmpresa(x.org_id).nombre||'')+'</div>':'')+'</td><td style="font-size:12px">'+qcFecha(x.fecha)+'</td>'+
+      '<td>'+ms.length+'</td><td>'+listas+' de '+ms.length+'</td><td style="font-size:12px;white-space:nowrap">'+(x.estado==='abierta'?'🟢 Abierta':'🔒 Cerrada')+'</td><td><button class="btn-sm primary" onclick="qcAbrirMesa(\''+x.id+'\')">'+(x.estado==='abierta'?'Catar':'Ver')+'</button></td></tr>';}).join('')
+    :'<tr><td colspan="7" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">'+(qcMesas.length?'Sin resultados.':'Aún no hay mesas. Cree la primera con «Nueva mesa de cata».')+'</td></tr>';
 }
-function qcSugerirDescriptores(){var el=qcEl('qc-c-descriptores');if(!el.value.trim()) el.value=qcDescriptoresDe(qcEl('qc-c-perfil').value).join(', ');}
-async function qcGuardarCata(){
-  var d={muestra_id:qcSel,catador:qcEl('qc-c-catador').value.trim(),fecha:qcEl('qc-c-fecha').value||qcHoy(),taza:qcEl('qc-c-taza').value.trim()||'Limpia',perfil:qcEl('qc-c-perfil').value.trim()||null,descuento:parseFloat(qcEl('qc-c-descuento').value)||0};
-  if(!d.catador){showToast('Indique el catador','error');return;}
-  for(var i=0;i<QC_ATRIBUTOS.length;i++){
-    var a=QC_ATRIBUTOS[i], v=parseFloat(qcEl('qc-c-'+a[0]).value);
-    if(!isFinite(v)||v<0||v>10||v*4%1){showToast(a[1]+': escriba un valor de 0 a 10 en pasos de 0,25','error');return;}
-    d[a[0]]=v;
+
+function qcNuevaMesa(){
+  var el=qcEl('qc-mesa-form'), orgs=qcOrgsActivas();
+  el.innerHTML='<div class="card-header"><div class="card-header-icon">☕</div><div><h2>Nueva mesa de cata</h2><p>Después agrega las muestras que se van a evaluar juntas</p></div></div><div class="card-body"><div class="form-grid">'+
+    (currentUser.role==='super'?'<div class="field"><label for="qc-m-org">Empresa</label><select id="qc-m-org">'+orgs.map(function(e){return '<option value="'+e.id+'">'+escH(e.nombre)+(e.sigla?'':' — sin sigla')+'</option>';}).join('')+'</select></div>':'')+
+    '<div class="field"><label for="qc-m-nombre">Nombre de la mesa</label><input id="qc-m-nombre" type="text" maxlength="80" value="Mesa '+qcFecha(qcHoy())+'"></div><div class="field"><label for="qc-m-fecha">Fecha de cata</label><input id="qc-m-fecha" type="date" value="'+qcHoy()+'"></div></div>'+
+    '<div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-primary" id="qc-m-crear" onclick="qcCrearMesa()">Crear mesa</button><button class="btn btn-secondary" onclick="qcCerrarFormMesa()">Cancelar</button></div></div>';
+  el.classList.add('visible'); el.scrollIntoView({behavior:'smooth',block:'start'}); qcEl('qc-m-nombre').select();
+}
+function qcCerrarFormMesa(){qcEl('qc-mesa-form').innerHTML='';qcEl('qc-mesa-form').classList.remove('visible');}
+async function qcCrearMesa(){
+  var n=qcEl('qc-m-nombre').value.trim(), b=qcEl('qc-m-crear'); if(!n){showToast('Escriba el nombre de la mesa','error');return;}
+  b.disabled=true;
+  try{
+    var r=await getSupa().rpc('crear_mesa_qc',{p_org:currentUser.role==='super'?qcEl('qc-m-org').value:currentUser.org_id,p_nombre:n,p_fecha:qcEl('qc-m-fecha').value||null});
+    if(r.error) throw r.error;
+    showToast('Mesa creada: '+r.data.codigo); qcCerrarFormMesa();
+    qcMesas.unshift(r.data); qcAbrirMesa(r.data.id); await renderCalidad();
+  }catch(e){qcError(e);b.disabled=false;}
+}
+
+// ── Hojas y guardado automático ──
+function qcClave(mesa,muestra){return mesa+'|'+muestra+'|'+qcCatador;}
+function qcHojaVacia(){var d={uniformidad:10,dulzor:10,taza_limpia:10,descuento:0,taza:'Limpia',perfil:'',descriptores:[]};QC_ATRIBUTOS.forEach(function(a){if(!(a[0] in d)) d[a[0]]=null;});return d;}
+function qcHoja(mesa,muestra){
+  var k=qcClave(mesa,muestra);
+  return qcHojas[k]=qcHojas[k]||{mesa:mesa,muestra:muestra,catador:qcCatador,datos:qcHojaVacia(),v:0,sucio:false,existe:false,error:null};
+}
+function qcFaltan(d){return QC_ATRIBUTOS.filter(function(a){return d[a[0]]==null;}).length;}
+function qcTotal(d){return qcFaltan(d)?null:QC_ATRIBUTOS.reduce(function(s,a){return s+ +d[a[0]];},0)-(+d.descuento||0);}
+function qcPendientes(mesa){return Object.values(qcHojas).filter(function(h){return h.sucio&&(!mesa||h.mesa===mesa);});}
+// Copia en este equipo de lo que todavía no confirma la base de datos
+function qcRespaldar(mesa){
+  var p=qcPendientes(mesa), k='qc-pendiente-'+mesa;
+  try{
+    if(p.length) localStorage.setItem(k,JSON.stringify(p.map(function(h){return {muestra:h.muestra,catador:h.catador,datos:h.datos};})));
+    else localStorage.removeItem(k);
+  }catch(e){console.warn('[calidad] sin respaldo local',e);}
+}
+function qcCargarHojas(mesa){
+  qcCatas.forEach(function(c){
+    if(c.mesa_id!==mesa) return;
+    var k=mesa+'|'+c.muestra_id+'|'+c.catador, h=qcHojas[k];
+    if(h&&(h.sucio||h.enviando)) return;            // lo que se está escribiendo manda
+    var d=qcHojaVacia(); Object.keys(d).forEach(function(x){d[x]=c[x];}); d.perfil=c.perfil||'';
+    qcHojas[k]={mesa:mesa,muestra:c.muestra_id,catador:c.catador,datos:d,v:0,sucio:false,existe:true,error:null};
+  });
+  var g=[]; try{g=JSON.parse(localStorage.getItem('qc-pendiente-'+mesa)||'[]');}catch(e){}
+  g.forEach(function(p){
+    var k=mesa+'|'+p.muestra+'|'+p.catador; if(qcHojas[k]&&qcHojas[k].sucio) return;
+    qcHojas[k]={mesa:mesa,muestra:p.muestra,catador:p.catador,datos:Object.assign(qcHojaVacia(),p.datos),v:1,sucio:true,existe:!!qcHojas[k],error:null};
+    qcEnviarHoja(k);
+  });
+}
+function qcCambio(k){
+  var h=qcHojas[k]; h.v++; h.sucio=true; h.error=null;
+  qcRespaldar(h.mesa); qcEstadoGuardado();
+  clearTimeout(h.timer); h.timer=setTimeout(function(){qcEnviarHoja(k);},700);
+}
+async function qcEnviarHoja(k){
+  var h=qcHojas[k]; if(!h||!h.sucio) return;
+  clearTimeout(h.timer);
+  if(h.enviando){await h.enviando; return qcEnviarHoja(k);}
+  var v=h.v, mesa=qcMesa(h.mesa);
+  h.enviando=(async function(){
+    try{
+      var d=Object.assign({},h.datos,{mesa_id:h.mesa,muestra_id:h.muestra,catador:h.catador,perfil:h.datos.perfil||null,taza:h.datos.taza||'Limpia'});
+      if(mesa) d.fecha=mesa.fecha;
+      var r=await getSupa().from('qc_cataciones').upsert(d,{onConflict:'mesa_id,muestra_id,catador'}).select();
+      if(r.error) throw r.error;
+      if(!r.data||!r.data.length) throw {code:'sin_permiso',message:'no tiene permiso sobre esta mesa'};
+      qcCatas=qcCatas.filter(function(c){return c.id!==r.data[0].id;}).concat(r.data);
+      h.existe=true; h.error=null; if(h.v===v) h.sucio=false;
+    }catch(e){h.error=e;}
+  })();
+  await h.enviando; h.enviando=null;
+  if(qcHojas[k]!==h) return;                         // se cerró la sesión mientras guardaba
+  qcRespaldar(h.mesa); qcEstadoGuardado(); qcPintarResumenMesa();
+  if(!h.sucio) return;
+  if(!h.error) return qcEnviarHoja(k);                // se siguió escribiendo durante el envío
+  if(!h.error.code) h.timer=setTimeout(function(){qcEnviarHoja(k);},15000);  // sin red: reintenta
+}
+function qcEnviarPendientes(mesa){return Promise.all(Object.keys(qcHojas).filter(function(k){return qcHojas[k].sucio&&(!mesa||qcHojas[k].mesa===mesa);}).map(qcEnviarHoja));}
+window.addEventListener('online',function(){qcEnviarPendientes();});
+function qcEstadoGuardado(){
+  var el=qcEl('qc-guardado'); if(!el||!qcMesaSel) return;
+  var p=qcPendientes(qcMesaSel), err=p.filter(function(h){return h.error;})[0];
+  el.style.color=err?'var(--warn)':'var(--ink3)';
+  el.innerHTML=!p.length?'✓ Todo guardado':!err?'Guardando…':
+    (err.error.code?'No se pudo guardar: '+escH(err.error.message)+'. ':'Sin conexión. ')+'Los datos siguen en este equipo. <button class="btn-sm" onclick="qcEnviarPendientes(qcMesaSel)">Reintentar</button>';
+}
+
+// ── Pantalla de la mesa ──
+function qcAbrirMesa(id,muestra){
+  qcMesaSel=id; qcSel=null; qcCerrarForm(); qcEl('qc-detalle').innerHTML=''; qcEl('qc-detalle').classList.remove('visible');
+  if(!qcCatador) qcCatador=(qcConfigs[(qcMesa(id)||{}).org_id]||{}).firmante||currentUser.name;
+  var ms=qcMuestrasDeMesa(id); qcMuestraMesa=muestra||(ms[0]||{}).id||null;
+  qcCargarHojas(id); qcPintarMesa(); qcPintarSecciones(); window.scrollTo({top:0});
+}
+async function qcSalirMesa(){
+  qcEnviarPendientes(qcMesaSel); qcMesaSel=null; qcMuestraMesa=null; qcCerrarForm();
+  qcEl('qc-mesa').innerHTML=''; qcEl('qc-mesa').classList.remove('visible'); qcPintarSecciones(); await renderCalidad();
+}
+function qcPintarMesa(){
+  var x=qcMesa(qcMesaSel), el=qcEl('qc-mesa'); if(!x) return;
+  var ms=qcMuestrasDeMesa(x.id), abierta=x.estado==='abierta';
+  if(!ms.some(function(m){return m.id===qcMuestraMesa;})) qcMuestraMesa=(ms[0]||{}).id||null;
+  var nombres=qcCatas.filter(function(c){return c.mesa_id===x.id;}).map(function(c){return c.catador;}).filter(function(n,i,a){return a.indexOf(n)===i;});
+  // Las filas que se estaban llenando sobreviven a la recarga de datos
+  var filas=el.dataset.mesa===x.id?qcEl('qc-agregar'):null; el.dataset.mesa=x.id;
+  document.documentElement.style.setProperty('--qc-top',document.querySelector('header').offsetHeight+'px');
+  el.innerHTML='<div class="card-header" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><div style="display:flex;gap:12px;align-items:center"><div class="card-header-icon">☕</div><div><h2>'+escH(x.nombre)+'</h2><p><span style="font-family:\'DM Mono\',monospace">'+escH(x.codigo)+'</span> · '+qcFecha(x.fecha)+' · '+(abierta?'🟢 Abierta':'🔒 Cerrada')+'</p></div></div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap">'+(abierta?(ms.length?'<button class="btn btn-secondary" onclick="qcEstadoMesa(\'cerrada\')">🔒 Cerrar mesa</button>':'<button class="btn btn-secondary" onclick="qcEliminarMesa()">🗑 Eliminar</button>'):'<button class="btn btn-secondary" onclick="qcEstadoMesa(\'abierta\')">🔓 Reabrir mesa</button>')+
+    '<button class="btn btn-secondary" onclick="qcSalirMesa()">← Mesas</button></div></div><div class="card-body">'+
+    (ms.length?'<div style="display:flex;gap:14px;align-items:end;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px"><div class="field" style="min-width:220px"><label for="qc-catador">Catador</label><input id="qc-catador" type="text" list="qc-catadores" value="'+escH(qcCatador)+'" onchange="qcCambiarCatador(this.value)"><datalist id="qc-catadores">'+nombres.map(function(n){return '<option value="'+escH(n)+'">';}).join('')+'</datalist></div><div id="qc-guardado" role="status" style="font-size:12px"></div></div>'+
+      '<div id="qc-tabs-muestras" class="qc-tabs" role="tablist" aria-label="Muestras de la mesa"></div><div id="qc-hoja"></div><div id="qc-resumen-mesa"></div>':'')+
+    (abierta?'<details id="qc-agregar" style="margin-top:20px;border-top:1px solid var(--border);padding-top:14px"'+(ms.length?'':' open')+'><summary style="cursor:pointer;font-weight:600;font-size:14px">＋ Agregar muestras a la mesa</summary><div id="qc-filas" style="margin-top:12px"></div>'+
+      '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn btn-secondary" onclick="qcAgregarFila()">＋ Otra muestra</button><button class="btn btn-primary" id="qc-crear-muestras" onclick="qcCrearMuestras()">Crear muestras</button></div><div id="qc-existentes"></div></details>':'')+'</div>';
+  el.classList.add('visible');
+  if(abierta){if(filas) qcEl('qc-agregar').replaceWith(filas);else qcAgregarFila();qcPintarExistentes();}
+  if(ms.length){qcPintarHoja();qcPintarResumenMesa();qcEstadoGuardado();}
+}
+function qcCambiarCatador(n){
+  n=n.trim(); if(!n){qcEl('qc-catador').value=qcCatador;return;}
+  qcEnviarPendientes(qcMesaSel); qcCatador=n; qcPintarHoja(); qcPintarResumenMesa(); qcEstadoGuardado();
+}
+
+// Alta rápida: una fila por muestra. El análisis físico se completa después en «Datos de la muestra».
+var QC_FILA=[['ref_externa','Su código','CDDM0092'],['proveedor','Proveedor *',''],['finca','Finca',''],['variedad','Variedad',''],['proceso','Proceso','Lavado']];
+function qcAgregarFila(){
+  var c=qcEl('qc-filas'), ant=c.lastElementChild, f=document.createElement('div'), n=Date.now()+'-'+c.children.length;
+  f.className='qc-fila';
+  f.innerHTML=QC_FILA.map(function(x){return '<div class="field"><label for="qc-n-'+x[0]+n+'">'+x[1]+'</label><input type="text" id="qc-n-'+x[0]+n+'" data-k="'+x[0]+'" placeholder="'+x[2]+'"></div>';}).join('')+'<button class="btn-sm" aria-label="Quitar fila" onclick="if(qcEl(\'qc-filas\').children.length>1) this.parentNode.remove()">✕</button>';
+  c.appendChild(f);
+  if(ant){['proveedor','finca'].forEach(function(k){f.querySelector('[data-k='+k+']').value=ant.querySelector('[data-k='+k+']').value;});f.querySelector('input').focus();}
+}
+async function qcCrearMuestras(){
+  var filas=Array.from(qcEl('qc-filas').children).map(function(f){var d={fecha_recepcion:qcHoy()},algo=false;f.querySelectorAll('input').forEach(function(i){var v=i.value.trim();if(v){d[i.dataset.k]=v;algo=true;}});return algo?d:null;}).filter(Boolean);
+  if(!filas.length||filas.some(function(d){return !d.proveedor;})){showToast('Indique el proveedor de cada muestra','error');return;}
+  var b=qcEl('qc-crear-muestras'), mesa=qcMesaSel; b.disabled=true;
+  try{
+    var r=await getSupa().rpc('crear_muestras_mesa_qc',{p_mesa:mesa,p_muestras:filas}); if(r.error) throw r.error;
+    showToast(filas.length===1?'Muestra creada':filas.length+' muestras creadas'); if(qcMesaSel===mesa) qcEl('qc-agregar').remove(); await renderCalidad();
+  }catch(e){qcError(e);b.disabled=false;}
+}
+function qcPintarExistentes(){
+  var x=qcMesa(qcMesaSel), ya=qcMuestrasDeMesa(x.id), otras=qcMuestras.filter(function(m){return m.org_id===x.org_id&&!qcCerrada(m)&&ya.indexOf(m)<0;});
+  qcEl('qc-existentes').innerHTML=!otras.length?'':'<div style="display:flex;gap:8px;align-items:end;margin-top:14px;flex-wrap:wrap"><div class="field" style="flex:1;min-width:220px"><label for="qc-existente">O traer una muestra ya registrada</label><select id="qc-existente">'+otras.map(function(m){return '<option value="'+m.id+'">'+escH(m.codigo+(m.ref_externa?' · '+m.ref_externa:'')+' · '+m.proveedor)+'</option>';}).join('')+'</select></div><button class="btn btn-secondary" onclick="qcTraerMuestra()">Agregar</button></div>';
+}
+async function qcTraerMuestra(){await qcAccion(getSupa().rpc('agregar_muestra_mesa_qc',{p_mesa:qcMesaSel,p_muestra:qcEl('qc-existente').value}),'Muestra agregada a la mesa');}
+
+// ── Evaluación ──
+// Actualiza el HTML sin reemplazar los elementos que ya están: si se reemplazaran entre que se
+// presiona y se suelta el botón (al guardar o al salir de un campo), se perdería el toque.
+function qcActualizar(viejo,nuevo){
+  if(viejo.nodeName!==nuevo.nodeName||viejo.childNodes.length!==nuevo.childNodes.length){viejo.replaceWith(nuevo);return;}
+  if(viejo.nodeType===3){if(viejo.data!==nuevo.data) viejo.data=nuevo.data;return;}
+  Array.from(viejo.attributes).forEach(function(a){if(!nuevo.hasAttribute(a.name)) viejo.removeAttribute(a.name);});
+  Array.from(nuevo.attributes).forEach(function(a){if(viejo.getAttribute(a.name)!==a.value) viejo.setAttribute(a.name,a.value);});
+  var n=Array.from(nuevo.childNodes);
+  Array.from(viejo.childNodes).forEach(function(c,i){qcActualizar(c,n[i]);});
+}
+function qcPoner(el,html){
+  var t=el.cloneNode(false); t.innerHTML=html;
+  if(t.childNodes.length!==el.childNodes.length) el.innerHTML=html; else qcActualizar(el,t);
+}
+function qcPintarTabs(){
+  var el=qcEl('qc-tabs-muestras'); if(!el) return;
+  qcPoner(el,qcMuestrasDeMesa(qcMesaSel).map(function(m,i){
+    var d=(qcHojas[qcClave(qcMesaSel,m.id)]||{}), t=d.datos?qcTotal(d.datos):null, on=m.id===qcMuestraMesa;
+    var llenos=d.datos?QC_ATRIBUTOS.length-qcFaltan(d.datos):0;
+    return '<button role="tab" aria-selected="'+on+'" class="qc-tab'+(on?' on':'')+(t!=null?' ok':'')+'" onclick="qcIrMuestra(\''+m.id+'\')"><span>'+(i+1)+'. '+escH(qcNombreMuestra(m))+'</span><small>'+(qcCerrada(m)?'🔒 ':'')+(t!=null?qcNum(t,2):d.existe||d.sucio?llenos+' de '+QC_ATRIBUTOS.length:'Sin catar')+'</small></button>';}).join(''));
+}
+function qcIrMuestra(id){
+  var ant=qcClave(qcMesaSel,qcMuestraMesa); if(qcHojas[ant]) qcEnviarHoja(ant);
+  qcMuestraMesa=id; qcPintarHoja(); qcPintarResumenMesa();
+  var t=document.querySelector('.qc-tab.on'); if(t) t.scrollIntoView({block:'nearest',inline:'center'});
+}
+function qcVecina(paso){var ms=qcMuestrasDeMesa(qcMesaSel), i=ms.findIndex(function(m){return m.id===qcMuestraMesa;});return ms[i+paso];}
+function qcPintarHoja(){
+  var m=qcMuestra(qcMuestraMesa), x=qcMesa(qcMesaSel), el=qcEl('qc-hoja'); if(!m||!el) return;
+  var h=qcHojas[qcClave(x.id,m.id)]||{datos:qcHojaVacia()}, d=h.datos, no=x.estado!=='abierta'||qcCerrada(m)?' disabled':'';
+  var a=qcVecina(-1), s=qcVecina(1);
+  var nav=function(v,t){return '<button class="btn btn-secondary"'+(v?' onclick="qcIrMuestra(\''+v.id+'\')"':' disabled')+'>'+t+'</button>';};
+  var texto=function(k,l,v,ex){return '<div class="field" style="margin-top:12px"><label for="qc-c-'+k+'">'+l+'</label><input id="qc-c-'+k+'" type="text" value="'+escH(v||'')+'" oninput="qcEscribir(\''+k+'\',this.value)" '+(ex||'')+no+'></div>';};
+  el.innerHTML='<div class="qc-hoja"><div style="display:flex;justify-content:space-between;gap:10px;align-items:start;flex-wrap:wrap;margin-bottom:14px"><div><strong style="font-size:16px">'+escH(qcNombreMuestra(m))+'</strong><div style="font-size:12px;color:var(--ink3)">'+escH([m.ref_externa?m.codigo:'',m.proveedor,m.finca,m.variedad,m.proceso].filter(Boolean).join(' · '))+'</div>'+
+      '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">'+(qcCerrada(m)?'':'<button class="btn-sm" onclick="qcEditar(qcMuestra(\''+m.id+'\'))">✏️ Datos y análisis físico</button>')+'<button class="btn-sm" onclick="qcAbrirDesdeMesa(\''+m.id+'\')">📄 Ficha y reporte</button>'+(no?'':'<button class="btn-sm danger" onclick="qcQuitarDeMesa()">Quitar de la mesa</button>')+'</div></div>'+
+      '<div style="font-size:26px;font-weight:700;color:var(--accent)" id="qc-c-total" aria-live="polite"></div></div>'+
+    '<div class="qc-attrs">'+QC_ATRIBUTOS.map(function(t){var k=t[0];
+      return '<div class="qc-attr"><label for="qc-c-'+k+'">'+t[1]+'</label><div><button type="button" aria-label="Bajar '+t[1]+'" onclick="qcPaso(\''+k+'\',-1)"'+no+'>−</button><input id="qc-c-'+k+'" type="number" inputmode="decimal" min="0" max="10" step="0.25" value="'+(d[k]==null?'':d[k])+'" oninput="qcEscribir(\''+k+'\',this.value)" onchange="qcAjustar(\''+k+'\')"'+no+'><button type="button" aria-label="Subir '+t[1]+'" onclick="qcPaso(\''+k+'\',1)"'+no+'>+</button></div></div>';}).join('')+
+    '<div class="qc-attr"><label for="qc-c-descuento" title="Tazas con defecto × intensidad (2 leve, 4 grave)">Descuento por defectos</label><div><button type="button" aria-label="Bajar descuento" onclick="qcPaso(\'descuento\',-1)"'+no+'>−</button><input id="qc-c-descuento" type="number" min="0" max="40" value="'+(+d.descuento||0)+'" oninput="qcEscribir(\'descuento\',this.value)" onchange="qcAjustar(\'descuento\')"'+no+'><button type="button" aria-label="Subir descuento" onclick="qcPaso(\'descuento\',1)"'+no+'>+</button></div></div></div>'+
+    texto('taza','Taza',d.taza,'list="qc-tazas"')+'<datalist id="qc-tazas">'+QC_TAZAS.map(function(t){return '<option value="'+t+'">';}).join('')+'</datalist>'+
+    texto('perfil','Perfil',d.perfil,'placeholder="Caramelo, miel, avellana, acidez media, cuerpo sedoso"')+
+    texto('descriptores','Descriptores para la rueda (hasta 6, separados por coma)',(d.descriptores||[]).join(', '))+
+    '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:16px">'+nav(a,'← Anterior')+nav(s,'Siguiente →')+'</div></div>';
+  qcTotalHoja(); qcPintarTabs();
+}
+function qcTotalHoja(){
+  var h=qcHojas[qcClave(qcMesaSel,qcMuestraMesa)], d=h?h.datos:qcHojaVacia(), t=qcTotal(d), n=qcFaltan(d);
+  qcEl('qc-c-total').innerHTML=t==null?'<span style="font-size:13px;font-weight:600;color:var(--ink3)">Faltan '+n+' atributo'+(n===1?'':'s')+'</span>':qcNum(t,2);
+}
+// Solo se aceptan valores que la base de datos admite: 0 a 10 en pasos de 0,25
+function qcValor(k,v){
+  var x=parseFloat(String(v).replace(',','.')); if(!isFinite(x)) return k==='descuento'?0:null;
+  return k==='descuento'?Math.min(40,Math.max(0,x)):Math.round(Math.min(10,Math.max(0,x))*4)/4;
+}
+function qcEscribir(k,v){
+  var h=qcHoja(qcMesaSel,qcMuestraMesa);
+  // Los descriptores siguen al perfil hasta que se editan a mano
+  if(k==='perfil'&&h.datos.descriptores.join()===qcDescriptoresDe(h.datos.perfil).join()){h.datos.descriptores=qcDescriptoresDe(v);qcEl('qc-c-descriptores').value=h.datos.descriptores.join(', ');}
+  h.datos[k]=k==='taza'||k==='perfil'?v:k==='descriptores'?v.split(',').map(function(x){return x.trim();}).filter(Boolean).slice(0,6):qcValor(k,v);
+  qcTotalHoja(); qcPintarTabs(); qcCambio(qcClave(qcMesaSel,qcMuestraMesa));
+}
+function qcAjustar(k){var h=qcHojas[qcClave(qcMesaSel,qcMuestraMesa)], v=h&&h.datos[k];qcEl('qc-c-'+k).value=v==null?'':v;}
+function qcPaso(k,s){
+  var h=qcHojas[qcClave(qcMesaSel,qcMuestraMesa)], v=h?h.datos[k]:qcHojaVacia()[k];
+  qcEscribir(k,v==null?8:+v+s*(k==='descuento'||QC_DE_DOS[k]?2:.25)); qcAjustar(k);
+}
+// Todas las muestras lado a lado; al tocar una se abre su hoja
+function qcPintarResumenMesa(){
+  var el=qcEl('qc-resumen-mesa'); if(!el||!qcMesaSel) return;
+  var ms=qcMuestrasDeMesa(qcMesaSel); if(ms.length<2){el.innerHTML='';return;}
+  var d=ms.map(function(m){return (qcHojas[qcClave(qcMesaSel,m.id)]||{}).datos;});
+  var prom=ms.map(function(m){var c=qcCatas.filter(function(x){return x.mesa_id===qcMesaSel&&x.muestra_id===m.id&&x.puntaje!=null;});return c.length?{p:c.reduce(function(s,x){return s+ +x.puntaje;},0)/c.length,n:c.length}:null;});
+  var fila=function(t,cs,b){return '<tr'+(b?' style="font-weight:700"':'')+'><th scope="row">'+t+'</th>'+cs.map(function(c,i){return '<td'+(ms[i].id===qcMuestraMesa?' class="on"':'')+'>'+c+'</td>';}).join('')+'</tr>';};
+  qcPoner(el,'<h3 style="font-size:14px;margin:22px 0 8px">Comparar muestras</h3><div style="overflow-x:auto"><table class="qc-comparar"><thead><tr><th></th>'+ms.map(function(m,i){return '<th scope="col"><button onclick="qcIrMuestra(\''+m.id+'\')">'+(i+1)+'. '+escH(qcNombreMuestra(m))+'</button></th>';}).join('')+'</tr></thead><tbody>'+
+    QC_ATRIBUTOS.map(function(a){return fila(a[1],d.map(function(x){return x&&x[a[0]]!=null?qcNum(x[a[0]],2):'—';}));}).join('')+
+    fila('Su puntaje',d.map(function(x){var t=x?qcTotal(x):null;return t==null?'—':qcNum(t,2);}),1)+fila('Promedio de la mesa',prom.map(function(p){return p?qcNum(p.p,2)+' <small>('+p.n+')</small>':'—';}),1)+'</tbody></table></div>');
+}
+async function qcAbrirDesdeMesa(id){await qcEnviarPendientes(qcMesaSel);qcSel=id;await qcSalirMesa();qcAbrir(id);}
+async function qcEstadoMesa(est){
+  var mesa=qcMesaSel;
+  if(est==='cerrada'){
+    await qcEnviarPendientes(mesa);
+    if(qcPendientes(mesa).length){showToast('Hay evaluaciones sin guardar en la base de datos: reintente antes de cerrar','error');return;}
+    var ms=qcMuestrasDeMesa(mesa), inc=qcCatas.filter(function(c){return c.mesa_id===mesa&&c.puntaje==null;}).length, sin=ms.filter(function(m){return !qcCatas.some(function(c){return c.mesa_id===mesa&&c.muestra_id===m.id;});}).length;
+    if(!confirm('¿Cerrar la mesa? Las evaluaciones quedan bloqueadas hasta que la reabra.'+(inc?'\n\n'+inc+' evaluación(es) incompleta(s) no cuentan en el puntaje.':'')+(sin?'\n'+sin+' muestra(s) sin catar.':''))) return;
   }
-  d.descriptores=qcEl('qc-c-descriptores').value.split(',').map(function(x){return x.trim();}).filter(Boolean);
-  if(d.descriptores.length>6){showToast('Use máximo 6 descriptores','error');return;}
-  var t=getSupa().from('qc_cataciones'), b=qcEl('qc-c-guardar'); b.disabled=true;
-  if(!await qcAccion(qcCataEditando?t.update(d).eq('id',qcCataEditando.id).select():t.insert(d).select(),'Catación guardada')) b.disabled=false;
+  await qcAccion(getSupa().rpc('cambiar_estado_mesa_qc',{p_mesa:mesa,p_estado:est}),est==='cerrada'?'Mesa cerrada':'Mesa reabierta');
 }
-async function qcBorrarCata(id){
-  if(!confirm('¿Quitar esta catación?')) return;
-  await qcAccion(getSupa().from('qc_cataciones').delete().eq('id',id).select(),'Catación quitada');
+async function qcQuitarDeMesa(){
+  var m=qcMuestra(qcMuestraMesa), mesa=qcMesaSel, n=qcCatas.filter(function(c){return c.mesa_id===mesa&&c.muestra_id===m.id;}).length;
+  if(!confirm('¿Quitar '+qcNombreMuestra(m)+' de la mesa?'+(n?' Se borran sus '+n+' evaluación(es) en esta mesa.':'')+' La muestra sigue en la lista de muestras.')) return;
+  var r=await getSupa().from('qc_mesa_muestras').delete().eq('mesa_id',mesa).eq('muestra_id',m.id).select();
+  if(r.error||!r.data.length){qcError(r.error||'No se pudo quitar la muestra');return;}
+  Object.keys(qcHojas).forEach(function(k){if(k.indexOf(mesa+'|'+m.id+'|')===0){clearTimeout(qcHojas[k].timer);delete qcHojas[k];}});
+  qcRespaldar(mesa); showToast('Muestra quitada de la mesa'); await renderCalidad();
+}
+async function qcEliminarMesa(){
+  if(!confirm('¿Eliminar esta mesa vacía?')) return;
+  if(await qcAccion(getSupa().from('qc_mesas').delete().eq('id',qcMesaSel).select(),'Mesa eliminada')) qcSalirMesa();
 }
 
 // ── Datos del reporte (logo y firma) ──
@@ -457,7 +710,7 @@ function qcPdf(x){
   }
   salto(26);
   if(c.firma) imagen(c.firma,M,y,46,13);
-  y+=14;doc.setDrawColor(120);doc.line(M,y,M+70,y);y+=4;doc.setFontSize(9);doc.text(c.firmante||(x.catas[0]||{}).catador||'',M,y);
+  y+=14;doc.setDrawColor(120);doc.line(M,y,M+70,y);y+=4;doc.setFontSize(9);doc.text(c.firmante||(x.catas.find(function(k){return k.puntaje!=null;})||{}).catador||'',M,y);
   if(c.credenciales){doc.setFontSize(7.5);doc.text(doc.splitTextToSize(c.credenciales,120),M,y+4);}
   var n=doc.getNumberOfPages();
   for(var i=1;i<=n;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(7.5);doc.setTextColor(120);doc.text(m.codigo+' · '+(x.empresa.nombre||'')+' · emitido '+qcFecha(qcHoy())+' · Pág. '+i+'/'+n,M,290);}

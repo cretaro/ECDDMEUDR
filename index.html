@@ -875,6 +875,42 @@ table.records tr:hover td { background: var(--accent-light); }
   #loginScreen { padding: 12px; }
 }
 .status-rejected{background:#fde8e8;color:#a32d2d}
+
+/* ── Calidad: mesa de cata ── */
+.qc-barra { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:12px; }
+#qc-mesa { overflow:visible; }
+#qc-mesa > .card-header { border-radius:var(--r2) var(--r2) 0 0; }
+.qc-segmento { display:inline-flex; border:1.5px solid var(--border2); border-radius:8px; overflow:hidden; background:#fff; }
+.qc-segmento button { border:0; background:none; padding:9px 16px; font:600 13px 'DM Sans',sans-serif; color:var(--ink2); cursor:pointer; }
+.qc-segmento button.active { background:var(--accent); color:#fff; }
+.qc-tabs { display:flex; gap:8px; overflow-x:auto; padding:8px 0; position:sticky; top:var(--qc-top,0); z-index:5; background:var(--surface); }
+.qc-tab { flex:0 0 auto; min-width:112px; min-height:48px; text-align:left; border:1.5px solid var(--border2); border-radius:8px; background:#fff; padding:6px 12px; cursor:pointer; font:600 13px 'DM Sans',sans-serif; color:var(--ink2); }
+.qc-tab small { display:block; font-weight:500; font-size:12px; color:var(--ink3); }
+.qc-tab.ok small { color:var(--accent); font-weight:700; }
+.qc-tab.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+.qc-tab.on small { color:#fff; }
+.qc-hoja { border:1.5px solid var(--border); border-radius:var(--r2); background:#fff; padding:16px; margin-top:6px; }
+.qc-attrs { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:12px; }
+.qc-attr label { display:block; font-size:12px; font-weight:600; color:var(--ink2); margin-bottom:4px; }
+.qc-attr > div { display:grid; grid-template-columns:44px 1fr 44px; }
+.qc-attr button { min-height:44px; border:1.5px solid var(--border2); background:var(--surface2); font-size:20px; cursor:pointer; color:var(--ink); }
+.qc-attr button:first-child { border-radius:8px 0 0 8px; border-right:0; }
+.qc-attr button:last-child { border-radius:0 8px 8px 0; border-left:0; }
+.qc-attr button:disabled { opacity:.45; cursor:default; }
+.qc-attr input { min-width:0; width:100%; border-radius:0; text-align:center; font-size:17px; font-weight:700; padding:6px 2px; -moz-appearance:textfield; appearance:textfield; }
+.qc-attr input::-webkit-inner-spin-button { -webkit-appearance:none; }
+.qc-fila { display:grid; grid-template-columns:1fr 1.3fr 1.2fr 1.2fr 1fr auto; gap:8px; align-items:end; margin-bottom:10px; }
+.qc-comparar { border-collapse:collapse; font-size:13px; min-width:100%; }
+.qc-comparar th, .qc-comparar td { padding:6px 12px; border-bottom:1px solid var(--border); text-align:right; white-space:nowrap; }
+.qc-comparar th:first-child { text-align:left; font-weight:500; position:sticky; left:0; background:var(--surface); }
+.qc-comparar thead button { border:0; background:none; font:600 12px 'DM Sans',sans-serif; color:var(--accent); cursor:pointer; text-decoration:underline; padding:6px 0; }
+.qc-comparar td.on { background:var(--accent-light); }
+@media (max-width:640px) {
+  .qc-fila { grid-template-columns:1fr 1fr; border:1px solid var(--border); border-radius:8px; padding:10px; }
+  .qc-attrs { grid-template-columns:1fr 1fr; gap:10px; }
+  .qc-attr > div { grid-template-columns:40px 1fr 40px; }
+  .qc-hoja { padding:12px; }
+}
 </style>
 </head>
 <body>
@@ -1410,24 +1446,34 @@ table.records tr:hover td { background: var(--accent-light); }
   <!-- CALIDAD (módulo por suscripción; lógica en qc.js) -->
   <div id="qcView" class="view-container">
     <main>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:10px">
-        <div><h2 style="font-family:'Playfair Display',serif;font-size:20px">Control de Calidad</h2><p style="color:var(--ink3);font-size:13px">Muestras de café con análisis físico, catación y reporte</p></div>
+      <div id="qc-cabecera"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:10px">
+        <div><h2 style="font-family:'Playfair Display',serif;font-size:20px">Control de Calidad</h2><p style="color:var(--ink3);font-size:13px">Mesas de cata, análisis físico y reporte por muestra</p></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-secondary" onclick="qcAbrirConfig()">🖋️ Datos del reporte</button>
           <button class="btn btn-secondary" onclick="qcExportarCSV()">⬇ CSV</button>
-          <button class="btn btn-primary" onclick="qcNueva()">＋ Nueva muestra</button>
+          <button class="btn btn-primary" onclick="qcNuevaMesa()">＋ Nueva mesa de cata</button>
         </div>
-      </div>
+      </div></div>
       <div id="qc-aviso" role="alert" style="display:none;background:#fff4e0;border-left:4px solid #c08a1a;padding:10px 14px;border-radius:6px;margin-bottom:14px;font-size:13px"></div>
       <div class="dash-grid" id="qc-stats"></div>
       <div class="section-card" id="qc-config" style="margin-bottom:16px"></div>
+      <div class="section-card" id="qc-mesa-form" style="margin-bottom:16px"></div>
       <div class="section-card" id="qc-form" style="margin-bottom:16px"></div>
-      <div class="section-card" id="qc-detalle" style="margin-bottom:16px"></div>
-      <div class="records-table-wrap">
-        <div class="records-table-head">
-          <h3>Muestras</h3>
-          <input type="text" id="qc-buscar" style="width:200px;font-size:13px;padding:6px 11px" placeholder="🔍 Código, proveedor, finca..." oninput="qcQuery=this.value;qcPintarLista()">
+      <div class="section-card" id="qc-mesa" style="margin-bottom:16px"></div>
+      <div id="qc-secciones" class="qc-barra">
+        <div class="qc-segmento"><button id="qc-ver-mesas" class="active" onclick="qcVer('mesas')">☕ Mesas de cata</button><button id="qc-ver-muestras" onclick="qcVer('muestras')">🏷️ Muestras</button></div>
+        <input type="text" id="qc-buscar" aria-label="Buscar" style="width:230px;font-size:13px;padding:6px 11px" placeholder="🔍 Código, proveedor, finca..." oninput="qcQuery=this.value;qcPintarLista();qcPintarMesas()">
+      </div>
+      <div class="records-table-wrap" id="qc-lista-mesas">
+        <div style="overflow-x:auto">
+          <table class="records">
+            <thead><tr><th>Código</th><th>Mesa</th><th>Fecha</th><th>Muestras</th><th>Catadas</th><th>Estado</th><th></th></tr></thead>
+            <tbody id="qc-mesas-tbody"></tbody>
+          </table>
         </div>
+      </div>
+      <div class="section-card" id="qc-detalle" style="margin-bottom:16px"></div>
+      <div class="records-table-wrap" id="qc-lista-muestras" style="display:none">
         <div id="qc-filtros" style="display:flex;gap:6px;padding:10px 20px;border-bottom:1px solid var(--border);flex-wrap:wrap"></div>
         <div style="overflow-x:auto">
           <table class="records">
