@@ -72,7 +72,7 @@ create table if not exists public.qc_muestras (
   kg_exc             numeric check (kg_exc >= 0),
   precio_kg          numeric check (precio_kg >= 0),   -- interno: no sale en el reporte
   moneda             text not null default 'COP' check (moneda in ('COP','USD','EUR')),
-  concepto           text check (concepto in ('comprado','vendido','no_comprado','vencido')),
+  concepto           text check (concepto in ('ofertable','comprado','vendido','no_comprado','vencido')),
   -- Análisis físico
   humedad_pct        numeric check (humedad_pct between 0 and 100),
   peso_muestra_g     numeric check (peso_muestra_g > 0),       -- pergamino trillado

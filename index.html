@@ -893,12 +893,15 @@ table.records tr:hover td { background: var(--accent-light); }
 .qc-attrs { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:12px; }
 .qc-attr label { display:block; font-size:12px; font-weight:600; color:var(--ink2); margin-bottom:4px; }
 .qc-attr > div { display:grid; grid-template-columns:44px 1fr 44px; }
-.qc-attr button { min-height:44px; border:1.5px solid var(--border2); background:var(--surface2); font-size:20px; cursor:pointer; color:var(--ink); }
-.qc-attr button:first-child { border-radius:8px 0 0 8px; border-right:0; }
-.qc-attr button:last-child { border-radius:0 8px 8px 0; border-left:0; }
-.qc-attr button:disabled { opacity:.45; cursor:default; }
+.qc-attr > div button { min-height:44px; border:1.5px solid var(--border2); background:var(--surface2); font-size:20px; cursor:pointer; color:var(--ink); }
+.qc-attr > div button:first-child { border-radius:8px 0 0 8px; border-right:0; }
+.qc-attr > div button:last-child { border-radius:0 8px 8px 0; border-left:0; }
+.qc-attr > div button:disabled { opacity:.45; cursor:default; }
 .qc-attr input { min-width:0; width:100%; border-radius:0; text-align:center; font-size:17px; font-weight:700; padding:6px 2px; -moz-appearance:textfield; appearance:textfield; }
 .qc-attr input::-webkit-inner-spin-button { -webkit-appearance:none; }
+.qc-sug { width:100%; min-height:32px; margin-top:4px; border:1px dashed var(--border2); border-radius:6px; background:none; font:500 12px 'DM Sans',sans-serif; color:var(--accent); cursor:pointer; }
+.qc-notas { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.qc-nota { min-height:36px; padding:6px 12px; border:1px dashed var(--border2); border-radius:18px; background:none; font:500 13px 'DM Sans',sans-serif; color:var(--accent); cursor:pointer; }
 .qc-fila { display:grid; grid-template-columns:1fr 1.3fr 1.2fr 1.2fr 1fr auto; gap:8px; align-items:end; margin-bottom:10px; }
 .qc-comparar { border-collapse:collapse; font-size:13px; min-width:100%; }
 .qc-comparar th, .qc-comparar td { padding:6px 12px; border-bottom:1px solid var(--border); text-align:right; white-space:nowrap; }
