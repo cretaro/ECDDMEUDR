@@ -267,24 +267,6 @@ function qcRueda(descriptores){
   x.fillStyle='#1a1510';x.font='700 28px "DM Sans",Arial,sans-serif';x.fillText('PERFIL',0,-16);x.fillText('SENSORIAL',0,18);
   return c;
 }
-// Radar de los siete atributos que diferencian la taza, en escala de 6 a 10
-function qcRadar(a){
-  var W=860,H=720,c=document.createElement('canvas');c.width=W;c.height=H;
-  var x=c.getContext('2d'),ks=['fragancia','sabor','residual','acidez','cuerpo','balance','general'],R=235,n=ks.length;
-  var pt=function(i,v){var g=-Math.PI/2+i*2*Math.PI/n,r=R*Math.max(0,Math.min(1,(v-6)/4));return [Math.cos(g)*r,Math.sin(g)*r];};
-  var poli=function(f){x.beginPath();ks.forEach(function(k,i){var p=f(k,i);x[i?'lineTo':'moveTo'](p[0],p[1]);});x.closePath();};
-  x.translate(W/2,H/2+10);x.strokeStyle='#d5d0c4';x.lineWidth=2;
-  [7,8,9,10].forEach(function(v){poli(function(k,i){return pt(i,v);});x.stroke();});
-  ks.forEach(function(k,i){var p=pt(i,10);x.beginPath();x.moveTo(0,0);x.lineTo(p[0],p[1]);x.stroke();});
-  poli(function(k,i){return pt(i,a[k]);});x.fillStyle='rgba(45,122,58,.28)';x.fill();x.strokeStyle='#1e4d2b';x.lineWidth=5;x.stroke();
-  x.textBaseline='middle';
-  ks.forEach(function(k,i){
-    var g=-Math.PI/2+i*2*Math.PI/n,cx=Math.cos(g)*(R+26),cy=Math.sin(g)*(R+40);
-    x.textAlign=Math.abs(Math.cos(g))<.1?'center':cx>0?'left':'right';
-    x.fillStyle='#3d342a';x.font='600 27px "DM Sans",Arial,sans-serif';x.fillText(QC_ATRIBUTOS.find(function(t){return t[0]===k;})[1].replace('Fragancia / aroma','Fragancia').replace('Sabor residual','Residual'),cx,cy-15);
-    x.fillStyle='#1e4d2b';x.font='700 27px "DM Sans",Arial,sans-serif';x.fillText(qcNum(a[k],2),cx,cy+16);});
-  return c;
-}
 
 // ── Detalle ──
 function qcAbrir(id){qcSel=id;qcCataEditando=null;qcCerrarForm();qcPintarDetalle();qcPintarLista();qcEl('qc-detalle').scrollIntoView({behavior:'smooth',block:'start'});}
@@ -323,10 +305,8 @@ function qcPintarDetalle(){
     ?'<span style="font-size:13px">'+QC_ESTADOS[m.estado]+' el '+new Date(m.cerrada_en).toLocaleDateString('es-CO')+(m.cierre_nota?' · '+escH(m.cierre_nota):'')+'</span><button class="btn btn-secondary" onclick="qcEstado(\'reabrir\')">🔓 Reabrir</button>'
     :'<button class="btn btn-primary" onclick="qcEstado(\'aprobada\')"'+(cs.length?'':' disabled title="Registre al menos una catación"')+'>✔ Aprobar muestra</button><button class="btn btn-secondary" onclick="qcEstado(\'rechazada\')">⛔ Rechazar</button><button class="btn btn-secondary" onclick="qcEliminar()">🗑 Eliminar</button>')+'</div></div>';
   card.innerHTML=h; card.classList.add('visible');
-  if(s.n){
-    var g=qcEl('qc-graficas'), r=qcRadar(s.atributos);
-    r.style.cssText='width:320px;max-width:100%;height:auto';r.setAttribute('role','img');r.setAttribute('aria-label','Atributos: '+QC_ATRIBUTOS.map(function(t){return t[1]+' '+qcNum(s.atributos[t[0]],2);}).join(', '));g.appendChild(r);
-    if(s.descriptores.length){var w=qcRueda(s.descriptores);w.style.cssText='width:230px;max-width:100%;height:auto';w.setAttribute('role','img');w.setAttribute('aria-label','Perfil: '+s.descriptores.join(', '));g.appendChild(w);}
+  if(s.descriptores.length){
+    var w=qcRueda(s.descriptores);w.style.cssText='width:230px;max-width:100%;height:auto';w.setAttribute('role','img');w.setAttribute('aria-label','Perfil: '+s.descriptores.join(', '));qcEl('qc-graficas').appendChild(w);
   }
 }
 async function qcAccion(prom,ok){
@@ -467,9 +447,8 @@ function qcPdf(x){
     doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(110);doc.text(s.n>1?'Promedio de '+s.n+' catadores':'Un catador',W-M,y+2,{align:'right'});doc.setTextColor(0);y+=8;
     var filas=QC_ATRIBUTOS.map(function(a){return [a[1],s.atributos[a[0]]];}); if(s.descuento) filas.push(['Descuento por defectos',-s.descuento]);
     salto(56);
-    doc.setFontSize(8.5);filas.forEach(function(f,i){var fy=y+3+i*4.6;doc.text(f[0],M,fy);doc.text(qcNum(f[1],2),M+44,fy,{align:'right'});});
-    doc.addImage(qcRadar(s.atributos).toDataURL('image/png'),'PNG',M+48,y-3,66,55.3,undefined,'FAST');
-    if(s.descriptores.length) doc.addImage(qcRueda(s.descriptores).toDataURL('image/png'),'PNG',M+122,y-1,50,50,undefined,'FAST');
+    doc.setFontSize(8.5);filas.forEach(function(f,i){var fy=y+3+i*4.6;doc.text(f[0],M,fy);doc.text(qcNum(f[1],2),M+60,fy,{align:'right'});});
+    if(s.descriptores.length) doc.addImage(qcRueda(s.descriptores).toDataURL('image/png'),'PNG',M+98,y-2,54,54,undefined,'FAST');
     y+=56;
   } else {doc.setFontSize(9);doc.setFont('helvetica','normal');doc.text('Sin cataciones registradas.',M,y);y+=8;}
   if(v.registro||v.lote){
