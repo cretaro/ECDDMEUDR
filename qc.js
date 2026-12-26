@@ -6,7 +6,7 @@
 // Usa los ayudantes de index.html: getSupa, currentUser, escH, showToast, paqLibs, aCSV...
 
 var qcModulos={}, qcMuestras=[], qcCatas=[], qcRegs=[], qcLotes=[], qcExps={}, qcEmpresas=[], qcConfigs={};
-var qcMesas=[], qcMesaMuestras=[], qcMesaSel=null, qcMuestraMesa=null, qcVista='mesas';
+var qcMesas=[], qcMesaMuestras=[], qcMesaSel=null, qcMuestraMesa=null, qcVista=null, qcVerCerradas=false;
 var qcSel=null, qcEditando=null, qcFiltro='all', qcQuery='';
 
 var QC_ESTADOS={recibida:'📥 Recibida',en_analisis:'🔬 En análisis',aprobada:'✅ Aprobada',rechazada:'⛔ Rechazada'};
@@ -48,7 +48,7 @@ function qcReiniciar(){
   qcModulos={};qcMuestras=[];qcCatas=[];qcRegs=[];qcLotes=[];qcExps={};qcEmpresas=[];qcConfigs={};
   Object.values(qcHojas).forEach(function(h){clearTimeout(h.timer);});qcHojas={};qcCatador='';
   Object.values(qcFisicos).forEach(function(h){clearTimeout(h.timer);});qcFisicos={};qcModo='cata';
-  qcMesas=[];qcMesaMuestras=[];qcMesaSel=null;qcMuestraMesa=null;qcVista='mesas';
+  qcMesas=[];qcMesaMuestras=[];qcMesaSel=null;qcMuestraMesa=null;qcVista=null;qcVerCerradas=false;
   qcSel=null;qcEditando=null;qcQuery='';qcFiltro='all';
   qcEl('tab-qc').classList.add('hidden');
   ['qc-form','qc-detalle','qc-config','qc-mesa','qc-mesa-form'].forEach(function(id){qcEl(id).innerHTML='';qcEl(id).classList.remove('visible');});
@@ -92,6 +92,8 @@ async function renderCalidad(){
   qcExps={};(q[4].data||[]).forEach(function(e){qcExps[e.id]=e;});
   qcEmpresas=q[5].data||[];qcConfigs={};(q[6].data||[]).forEach(function(c){qcConfigs[c.org_id]=c;});
   qcMesas=q[7].data||[];qcMesaMuestras=q[8].data||[];
+  // Al entrar: las mesas si hay una por catar; si no, la consulta por muestra
+  if(!qcVista) qcVista=!qcMuestras.length||qcMesas.some(function(x){return x.estado==='abierta';})?'mesas':'muestras';
   qcPintarLista();qcPintarMesas();qcPintarSecciones();
   if(qcMesaSel){if(qcMesa(qcMesaSel)){qcCargarHojas(qcMesaSel);qcPintarMesa();}else qcSalirMesa();}
   if(qcSel){if(qcMuestra(qcSel)) qcPintarDetalle(); else qcCerrarDetalle();}
@@ -129,10 +131,10 @@ function qcPintarLista(){
   var list=qcFiltradas(), tb=qcEl('qc-tbody');
   tb.innerHTML=list.length?list.map(function(m){
     var v=qcVinculo(m);
-    return '<tr'+(m.id===qcSel?' style="background:var(--accent-light)"':'')+'><td style="font-family:\'DM Mono\',monospace;font-size:12px;color:var(--accent);white-space:nowrap">'+escH(m.codigo)+(m.ref_externa?'<div style="font-size:11px;color:var(--ink3)">'+escH(m.ref_externa)+'</div>':'')+'</td>'+
+    return '<tr'+(m.id===qcSel?' style="background:var(--accent-light)"':'')+'><td style="font-family:\'DM Mono\',monospace;font-size:12px;color:var(--accent);white-space:nowrap"><button class="qc-codigo" onclick="qcAbrir(\''+m.id+'\')">'+escH(m.codigo)+'</button>'+(m.ref_externa?'<div style="font-size:11px;color:var(--ink3)">'+escH(m.ref_externa)+'</div>':'')+'</td>'+
       '<td><strong>'+escH(m.proveedor)+'</strong><div style="font-size:11px;color:var(--ink3)">'+escH([m.finca,m.municipio,m.departamento].filter(Boolean).join(', '))+'</div></td>'+
       '<td>'+escH(m.variedad||'—')+'<div style="font-size:11px;color:var(--ink3)">'+escH(m.proceso||'')+'</div></td>'+
-      '<td style="font-size:12px">'+qcFecha(m.fecha_analisis)+'</td><td><strong>'+qcNum(m.puntaje,2)+'</strong></td>'+
+      '<td style="font-size:12px">'+qcFecha(m.fecha_analisis)+qcMesasDe(m.id).map(function(x){return '<div style="font-size:11px;color:var(--ink3);white-space:nowrap" title="'+escH(x.nombre)+'">'+escH(x.codigo)+'</div>';}).join('')+'</td><td><strong>'+qcNum(m.puntaje,2)+'</strong></td>'+
       '<td style="font-size:12px">'+(v.lote?escH(v.lote.marca_ico):v.registro?escH(v.registro.ref_code):'—')+'</td>'+
       '<td style="font-size:12px;white-space:nowrap">'+QC_ESTADOS[m.estado]+(m.concepto?'<div style="font-size:11px;color:var(--ink3)">'+QC_CONCEPTOS[m.concepto]+'</div>':'')+'</td><td><button class="btn-sm primary" onclick="qcAbrir(\''+m.id+'\')">Abrir</button></td></tr>';
   }).join(''):'<tr><td colspan="8" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">'+(qcMuestras.length?'Sin resultados.':'Aún no hay muestras. Se crean dentro de una mesa de cata.')+'</td></tr>';
@@ -142,16 +144,16 @@ function qcFiltradas(){
   return qcMuestras.filter(function(m){
     if(qcFiltro!=='all'&&m.estado!==qcFiltro) return false;
     var v=qcVinculo(m);
-    return !q||[m.codigo,m.ref_externa,m.proveedor,m.productor,m.finca,m.municipio,m.departamento,m.variedad,m.proceso,QC_CONCEPTOS[m.concepto],v.lote&&v.lote.marca_ico,v.registro&&v.registro.ref_code].some(function(x){return String(x||'').toLowerCase().includes(q);});
+    return !q||[m.codigo,m.ref_externa,m.proveedor,m.productor,m.finca,m.municipio,m.departamento,m.variedad,m.proceso,QC_CONCEPTOS[m.concepto],v.lote&&v.lote.marca_ico,v.registro&&v.registro.ref_code].concat(qcMesasDe(m.id).map(function(x){return x.codigo+' '+x.nombre;})).some(function(x){return String(x||'').toLowerCase().includes(q);});
   });
 }
 function qcDescargar(blob,nombre){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nombre;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},10000);}
 function qcExportarCSV(){
   var cols=['codigo','estado','puntaje'].concat(qcCampos().map(function(c){return c[0];}).filter(function(c){return c!=='registro_id'&&c!=='lote_id';}));
-  var f=[cols.concat(['perfil','taza','registro_cddm','marca_ico'])];
+  var f=[cols.concat(['perfil','taza','mesas_de_cata','registro_cddm','marca_ico'])];
   qcFiltradas().forEach(function(m){
     var v=qcVinculo(m), s=qcResumenSensorial(qcCatasDe(m.id));
-    f.push(cols.map(function(c){return typeof m[c]==='number'?String(m[c]).replace('.',','):m[c];}).concat([s.perfil,s.taza,v.registro?v.registro.ref_code:'',v.lote?v.lote.marca_ico:'']));});
+    f.push(cols.map(function(c){return typeof m[c]==='number'?String(m[c]).replace('.',','):m[c];}).concat([s.perfil,s.taza,qcMesasDe(m.id).map(function(x){return x.codigo;}).join(', '),v.registro?v.registro.ref_code:'',v.lote?v.lote.marca_ico:'']));});
   qcDescargar(new Blob([aCSV(f)],{type:'text/csv'}),'muestras_calidad_'+qcHoy()+'.csv');
 }
 
@@ -311,11 +313,12 @@ function qcPintarDetalle(){
     h+='<div style="max-width:460px;margin-top:10px">'+QC_MALLAS.map(function(x){return '<div style="display:grid;grid-template-columns:56px 1fr 64px;gap:8px;align-items:center;font-size:12px;margin-bottom:3px"><span>'+escH(x[1])+'</span><span style="background:var(--surface2);border-radius:3px;height:10px"><span style="display:block;height:10px;border-radius:3px;background:var(--accent2);width:'+((+m[x[0]]||0)/max*100)+'%"></span></span><span style="text-align:right">'+(m[x[0]]==null?'—':qcNum(m[x[0]],2)+' %')+'</span></div>';}).join('')+'</div>';
   }
   h+=h3('Análisis sensorial');
-  if(s.n) h+='<div style="font-size:13px;margin-bottom:10px">'+escH(s.perfil)+(s.perfil?'. ':'')+'<strong>Taza: '+escH(s.taza)+'</strong></div><div id="qc-graficas" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px"></div>';
-  h+=cs.length?'<div style="overflow-x:auto"><table class="records"><thead><tr><th>Catador</th><th>Mesa</th><th>Fecha</th><th>Puntaje</th><th>Taza</th><th>Perfil</th></tr></thead><tbody>'+cs.map(function(c){
-      return '<tr><td><strong>'+escH(c.catador)+'</strong></td><td style="font-size:12px">'+escH((qcMesa(c.mesa_id)||{}).nombre||'—')+'</td><td style="font-size:12px">'+qcFecha(c.fecha)+'</td><td>'+(c.puntaje==null?'Incompleta':'<strong>'+qcNum(c.puntaje,2)+'</strong>')+'</td><td>'+escH(c.taza)+'</td><td style="font-size:12px">'+escH(c.perfil||'—')+'</td></tr>';}).join('')+'</tbody></table></div>'
+  if(s.n) h+='<div style="font-size:13px;margin-bottom:10px">'+escH(s.perfil)+(s.perfil?'. ':'')+'<strong>Taza: '+escH(s.taza)+'</strong></div><div id="qc-graficas" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px"></div>'+
+    grid(QC_ATRIBUTOS.map(function(a){return dato(a[1],qcNum(s.atributos[a[0]],2));}).join('')+(s.descuento?dato('Descuento por defectos','−'+qcNum(s.descuento,2)):''));
+  h+=cs.length?'<div style="overflow-x:auto"><table class="records"><thead><tr><th>Catador</th><th>Mesa de referencia</th><th>Fecha</th><th>Puntaje</th><th>Taza</th><th>Perfil</th></tr></thead><tbody>'+cs.map(function(c){
+      return '<tr><td><strong>'+escH(c.catador)+'</strong></td><td style="font-size:12px">'+escH((qcMesa(c.mesa_id)||{}).nombre||'—')+'<div style="font-size:11px;color:var(--ink3);white-space:nowrap">'+escH((qcMesa(c.mesa_id)||{}).codigo||'')+'</div></td><td style="font-size:12px">'+qcFecha(c.fecha)+'</td><td>'+(c.puntaje==null?'Incompleta':'<strong>'+qcNum(c.puntaje,2)+'</strong>')+'</td><td>'+escH(c.taza)+'</td><td style="font-size:12px">'+escH(c.perfil||'—')+'</td></tr>';}).join('')+'</tbody></table></div>'
     :'<div style="font-size:13px;color:var(--ink3)">Sin cataciones todavía.</div>';
-  var mesas=qcMesaMuestras.filter(function(x){return x.muestra_id===m.id;}).map(function(x){return qcMesa(x.mesa_id);}).filter(Boolean);
+  var mesas=qcMesasDe(m.id);
   h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">'+mesas.map(function(x){return '<button class="btn-sm primary" onclick="qcAbrirMesa(\''+x.id+'\',\''+m.id+'\')">☕ '+(x.estado==='abierta'&&!cerrada?'Catar en ':'Ver ')+escH(x.nombre)+'</button>';}).join('')+'</div>';
   h+=h3('Trazabilidad')+'<div class="form-grid" style="align-items:end"><div class="field"><label for="qc-v-reg">Registro CDDM</label><select id="qc-v-reg"'+(v.lote?' disabled title="Lo define el lote ICO"':'')+'>'+qcOpcionesRegistro(m.org_id,m.registro_id)+'</select></div>'+
     '<div class="field"><label for="qc-v-lote">Lote ICO</label><select id="qc-v-lote">'+qcOpcionesLote(m.org_id,m.lote_id)+'</select></div><div><button class="btn btn-secondary" onclick="qcVincular()">Guardar vínculo</button></div></div>'+
@@ -362,16 +365,21 @@ function qcMesa(id){return qcMesas.find(function(x){return x.id===id;});}
 function qcMuestrasDeMesa(id){
   return qcMesaMuestras.filter(function(x){return x.mesa_id===id;}).sort(function(a,b){return a.posicion-b.posicion;}).map(function(x){return qcMuestra(x.muestra_id);}).filter(Boolean);
 }
-function qcNombreMuestra(m){return m.ref_externa||m.codigo;}
+// Mientras se cata se usa la referencia corta del cliente; con la mesa cerrada manda el código único
+function qcNombreMuestra(m,mesa){return mesa&&mesa.estado==='cerrada'?m.codigo:m.ref_externa||m.codigo;}
+function qcMesasDe(id){return qcMesaMuestras.filter(function(x){return x.muestra_id===id;}).map(function(x){return qcMesa(x.mesa_id);}).filter(Boolean);}
 
 function qcPintarMesas(){
   var q=qcQuery.toLowerCase();
   var list=qcMesas.filter(function(x){return !q||[x.codigo,x.nombre].concat(qcMuestrasDeMesa(x.id).map(function(m){return m.codigo+' '+(m.ref_externa||'')+' '+m.proveedor;})).some(function(v){return v.toLowerCase().includes(q);});});
+  var cerradas=q?0:list.filter(function(x){return x.estado==='cerrada';}).length;
+  if(!q&&!qcVerCerradas) list=list.filter(function(x){return x.estado==='abierta';});
   qcEl('qc-mesas-tbody').innerHTML=list.length?list.map(function(x){
     var ms=qcMuestrasDeMesa(x.id), listas=ms.filter(function(m){return qcCatas.some(function(c){return c.mesa_id===x.id&&c.muestra_id===m.id&&c.puntaje!=null;});}).length;
     return '<tr><td style="font-family:\'DM Mono\',monospace;font-size:12px;color:var(--accent);white-space:nowrap">'+escH(x.codigo)+'</td><td><strong>'+escH(x.nombre)+'</strong>'+(currentUser.role==='super'?'<div style="font-size:11px;color:var(--ink3)">'+escH(qcEmpresa(x.org_id).nombre||'')+'</div>':'')+'</td><td style="font-size:12px">'+qcFecha(x.fecha)+'</td>'+
       '<td>'+ms.length+'</td><td>'+listas+' de '+ms.length+'</td><td style="font-size:12px;white-space:nowrap">'+(x.estado==='abierta'?'🟢 Abierta':'🔒 Cerrada')+'</td><td><button class="btn-sm primary" onclick="qcAbrirMesa(\''+x.id+'\')">'+(x.estado==='abierta'?'Catar':'Ver')+'</button></td></tr>';}).join('')
-    :'<tr><td colspan="7" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">'+(qcMesas.length?'Sin resultados.':'Aún no hay mesas. Cree la primera con «Nueva mesa de cata».')+'</td></tr>';
+    :'<tr><td colspan="7" style="text-align:center;padding:22px;color:var(--ink3);font-style:italic">'+(q?'Sin resultados.':qcMesas.length?'No hay mesas abiertas. Los resultados de las cerradas se consultan en Muestras.':'Aún no hay mesas. Cree la primera con «Nueva mesa de cata».')+'</td></tr>';
+  if(cerradas) qcEl('qc-mesas-tbody').insertAdjacentHTML('beforeend','<tr><td colspan="7" style="text-align:center"><button class="btn-sm" onclick="qcVerCerradas=!qcVerCerradas;qcPintarMesas()">'+(qcVerCerradas?'Ocultar mesas cerradas':'Ver mesas cerradas ('+cerradas+')')+'</button></td></tr>');
 }
 
 function qcNuevaMesa(){
@@ -611,7 +619,7 @@ function qcPintarTabs(){
       var f=(qcFisicos[m.id]||{}).datos||m; ok=QC_CAMPOS_FISICO.some(function(c){return f[c[0]]!=null;});
       texto=f.factor_rendimiento!=null?'Factor '+qcNum(f.factor_rendimiento,2):ok?'En registro':'Sin análisis';
     }
-    return '<button role="tab" aria-selected="'+on+'" class="qc-tab'+(on?' on':'')+(ok?' ok':'')+'" onclick="qcIrMuestra(\''+m.id+'\')"><span>'+(i+1)+'. '+escH(qcNombreMuestra(m))+'</span><small>'+(qcCerrada(m)?'🔒 ':'')+texto+'</small></button>';}).join(''));
+    return '<button role="tab" aria-selected="'+on+'" class="qc-tab'+(on?' on':'')+(ok?' ok':'')+'" onclick="qcIrMuestra(\''+m.id+'\')"><span>'+(i+1)+'. '+escH(qcNombreMuestra(m,qcMesa(qcMesaSel)))+'</span><small>'+(qcCerrada(m)?'🔒 ':'')+texto+'</small></button>';}).join(''));
 }
 function qcIrMuestra(id){
   var ant=qcClave(qcMesaSel,qcMuestraMesa); if(qcHojas[ant]) qcEnviarHoja(ant);
@@ -676,7 +684,7 @@ function qcPintarHoja(){
   var a=qcVecina(-1), s=qcVecina(1);
   var nav=function(v,t){return '<button class="btn btn-secondary"'+(v?' onclick="qcIrMuestra(\''+v.id+'\')"':' disabled')+'>'+t+'</button>';};
   var texto=function(k,l,v,ex){return '<div class="field" style="margin-top:12px"><label for="qc-c-'+k+'">'+l+'</label><input id="qc-c-'+k+'" type="text" value="'+escH(v||'')+'" oninput="qcEscribir(\''+k+'\',this.value)" '+(ex||'')+no+'></div>';};
-  el.innerHTML='<div class="qc-hoja"><div style="display:flex;justify-content:space-between;gap:10px;align-items:start;flex-wrap:wrap;margin-bottom:14px"><div><strong style="font-size:16px">'+escH(qcNombreMuestra(m))+'</strong><div style="font-size:12px;color:var(--ink3)">'+escH([m.ref_externa?m.codigo:'',m.proveedor,m.finca,m.variedad,m.proceso].filter(Boolean).join(' · '))+'</div>'+
+  el.innerHTML='<div class="qc-hoja"><div style="display:flex;justify-content:space-between;gap:10px;align-items:start;flex-wrap:wrap;margin-bottom:14px"><div><strong style="font-size:16px">'+escH(qcNombreMuestra(m,x))+'</strong><div style="font-size:12px;color:var(--ink3)">'+escH([m.ref_externa?(x.estado==='cerrada'?'Su referencia: '+m.ref_externa:m.codigo):'',m.proveedor,m.finca,m.variedad,m.proceso].filter(Boolean).join(' · '))+'</div>'+
       '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn-sm" onclick="qcAbrirDesdeMesa(\''+m.id+'\')">📄 Ficha y reporte</button>'+(no?'':'<button class="btn-sm danger" onclick="qcQuitarDeMesa()">Quitar de la mesa</button>')+'</div></div>'+
       '<div style="font-size:26px;font-weight:700;color:var(--accent)" id="qc-c-total" aria-live="polite"></div></div>'+
     '<div class="qc-segmento" role="group" aria-label="Qué registrar de esta muestra" style="margin-bottom:14px">'+[['cata','☕ Catación'],['fisico','⚖️ Análisis físico']].map(function(v){var on=qcModo===v[0];return '<button'+(on?' class="active"':'')+' aria-pressed="'+on+'" onclick="qcVerModo(\''+v[0]+'\')">'+v[1]+'</button>';}).join('')+'</div>'+
@@ -720,7 +728,7 @@ function qcPintarResumenMesa(){
   var d=ms.map(function(m){return (qcHojas[qcClave(qcMesaSel,m.id)]||{}).datos;});
   var prom=ms.map(function(m){var c=qcCatas.filter(function(x){return x.mesa_id===qcMesaSel&&x.muestra_id===m.id&&x.puntaje!=null;});return c.length?{p:c.reduce(function(s,x){return s+ +x.puntaje;},0)/c.length,n:c.length}:null;});
   var fila=function(t,cs,b){return '<tr'+(b?' style="font-weight:700"':'')+'><th scope="row">'+t+'</th>'+cs.map(function(c,i){return '<td'+(ms[i].id===qcMuestraMesa?' class="on"':'')+'>'+c+'</td>';}).join('')+'</tr>';};
-  qcPoner(el,'<h3 style="font-size:14px;margin:22px 0 8px">Comparar muestras</h3><div style="overflow-x:auto"><table class="qc-comparar"><thead><tr><th></th>'+ms.map(function(m,i){return '<th scope="col"><button onclick="qcIrMuestra(\''+m.id+'\')">'+(i+1)+'. '+escH(qcNombreMuestra(m))+'</button></th>';}).join('')+'</tr></thead><tbody>'+
+  qcPoner(el,'<h3 style="font-size:14px;margin:22px 0 8px">Comparar muestras</h3><div style="overflow-x:auto"><table class="qc-comparar"><thead><tr><th></th>'+ms.map(function(m,i){return '<th scope="col"><button onclick="qcIrMuestra(\''+m.id+'\')">'+(i+1)+'. '+escH(qcNombreMuestra(m,qcMesa(qcMesaSel)))+'</button></th>';}).join('')+'</tr></thead><tbody>'+
     QC_ATRIBUTOS.map(function(a){return fila(a[1],d.map(function(x){return x&&x[a[0]]!=null?qcNum(x[a[0]],2):'—';}));}).join('')+
     fila('Su puntaje',d.map(function(x){var t=x?qcTotal(x):null;return t==null?'—':qcNum(t,2);}),1)+fila('Promedio de la mesa',prom.map(function(p){return p?qcNum(p.p,2)+' <small>('+p.n+')</small>':'—';}),1)+'</tbody></table></div>');
 }
@@ -733,7 +741,12 @@ async function qcEstadoMesa(est){
     var ms=qcMuestrasDeMesa(mesa), inc=qcCatas.filter(function(c){return c.mesa_id===mesa&&c.puntaje==null;}).length, sin=ms.filter(function(m){return !qcCatas.some(function(c){return c.mesa_id===mesa&&c.muestra_id===m.id;});}).length;
     if(!confirm('¿Cerrar la mesa? Las evaluaciones quedan bloqueadas hasta que la reabra.'+(inc?'\n\n'+inc+' evaluación(es) incompleta(s) no cuentan en el puntaje.':'')+(sin?'\n'+sin+' muestra(s) sin catar.':''))) return;
   }
-  await qcAccion(getSupa().rpc('cambiar_estado_mesa_qc',{p_mesa:mesa,p_estado:est}),est==='cerrada'?'Mesa cerrada':'Mesa reabierta');
+  var ok=await qcAccion(getSupa().rpc('cambiar_estado_mesa_qc',{p_mesa:mesa,p_estado:est}),est==='cerrada'?'Mesa cerrada. Consulte los resultados por muestra':'Mesa reabierta');
+  if(ok&&est==='cerrada'){                            // de aquí en adelante se consulta por muestra
+    var codigo=qcMesa(mesa).codigo;
+    await qcSalirMesa(); qcFiltro='all'; qcQuery=codigo; qcEl('qc-buscar').value=codigo;
+    qcPintarLista(); qcPintarMesas(); qcVer('muestras');
+  }
 }
 async function qcQuitarDeMesa(){
   var m=qcMuestra(qcMuestraMesa), mesa=qcMesaSel, n=qcCatas.filter(function(c){return c.mesa_id===mesa&&c.muestra_id===m.id;}).length;
